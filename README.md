@@ -1,2 +1,79 @@
-# vrc-asset-compresser
-Unity Editor package to archive/compress unused Assets for VRChat avatar projects.
+# VRC Asset Compresser
+
+VRChat アバター向け Unity プロジェクト（**Unity 2022.3.22f1** 対応）で、Hierarchy から使用されていない `Assets/` 内のファイルを **`.meta`（GUID）ごと安全に ZIP 圧縮・退避**し、**ワンクリックで全体復元・部分復元**できる Unity Editor 拡張パッケージです。
+
+---
+
+## 主な特徴
+
+- **VRChat SDK アップロード破損を防止する安全設計**
+  - 開いているシーンの Hierarchy（非アクティブ GameObject 含む）の全コンポーネントを `EditorUtility.CollectDependencies` と `SerializedObject` の両方で走査し、`AssetDatabase.GetDependencies` による再帰追跡を組み合わせて間接参照（Prefab / FBX / Material / Texture / AnimatorController / AnimationClip / VRCExpressionsMenu / VRCExpressionParameters / Modular Avatar・VRCFury 等）をすべて保護します。
+  - **コンパイル・シェーダー・VRCSDK 必須ファイルは自動保護**：`.cs`, `.dll`, `.asmdef`, `.shader`, `.hlsl`, `.cginc`, `.shadergraph`, `.uxml`, `.uss`, `Editor/`, `Resources/`, `StreamingAssets/`, `Plugins/`, `Gizmos/`, `VRCSDK/` 等は圧縮候補から自動除外されます。
+  - ユーザー独自の除外フォルダ・除外拡張子・最小ファイルサイズ設定も追加できます。
+- **2 通りの ZIP まとめ方を切り替え可能**
+  - **実行ごとに 1 つの ZIP** にまとめる
+  - **フォルダごとに ZIP 分割**（`Assets/` 直下のトップフォルダ単位で分割）
+- **`.meta`（GUID）保持 ＆ ワンクリック復元（全体 / 部分）**
+  - 退避先は `Assets/` の外（プロジェクト直下の `ArchivedAssets/`）なので、Unity の再インポートや VRChat ビルドに影響しません。
+  - 復元タブから **「まるごと復元」** またはツリーで選んだ **「選択項目（ファイル／フォルダ）だけ復元」** をワンクリック実行でき、元のパス＋元の `.meta`（GUID）＋削除された空フォルダの `.meta` まで復元して `AssetDatabase.Refresh()` します。
+  - **手動解凍にも対応**：ZIP 内はプロジェクトルート準拠の `Assets/...` 階層になっているため、ツールなしでプロジェクトルートへ直接解凍しても元に戻せます。
+- **トランザクション的な安全圧縮**
+  - 一時 ZIP を作成して全エントリの整合性検証に成功してから初めて元ファイルを削除するため、途中でエラーが起きても元の `Assets/` は一切失われません。
+- **日本語 / English UI 切替対応**
+
+---
+
+## 導入方法
+
+### 方法 1：Unity Package Manager (UPM) で導入（おすすめ）
+
+1. Unity で **Window > Package Manager** を開く
+2. 左上の **`+`** ボタン → **`Add package from git URL...`** を選択
+3. 以下の URL を入力して **Add** をクリック：
+
+```text
+https://github.com/ryo-qwq/vrc-asset-compresser.git
+```
+
+### 方法 2：`.unitypackage` で導入
+
+1. このリポジトリの [`Dist~/VrcAssetCompresser-v0.1.0.unitypackage`](Dist~/VrcAssetCompresser-v0.1.0.unitypackage)（または GitHub Releases）をダウンロード
+2. Unity プロジェクトへドラッグ＆ドロップしてインポート（`Assets/VrcAssetCompresser/` に展開されます）
+
+---
+
+## 使い方
+
+1. Unity 上部メニューから **`Tools > VRC Asset Compresser`** を開きます。
+2. **「スキャン & 圧縮」タブ**：
+   - 使用中判定の基準（デフォルト：`現在のシーンの Hierarchy 全体`）と ZIP のまとめ方（`1つのZIP` / `フォルダごとに分割`）を選びます。
+   - **「未使用アセットをスキャン」** をクリックして候補一覧と拡張子別の容量内訳を確認します。
+   - 残したいファイルがあればチェックを外し（`Ping` ボタンで Project ウィンドウ上の位置も確認可能）、**「選択したアセットを ZIP 圧縮して退避」** をクリックします。
+3. **「復元 (Restore)」タブ**：
+   - 作成されたアーカイブ一覧が表示されます。
+   - **「まるごと復元」** で全ファイルをワンクリック復元できます。
+   - **「中身を見る / 部分復元」** を開いてフォルダやファイルを選び、**「選択項目を復元」** で必要なファイルだけワンクリック復元できます。
+4. **「設定」タブ**：
+   - 表示言語（日本語 / English）、保存フォルダ、ZIP 圧縮レベル、空フォルダ整理、まるごと復元後の ZIP 自動削除、追加の除外フォルダ・拡張子を設定できます（設定は `ProjectSettings/VrcAssetCompresserSettings.json` に保存されます）。
+
+> **はじめて使う前のヒント**：初回テスト時は、念のためプロジェクトのバックアップ（またはコピー）で動作確認のうえ、VRChat SDK のアップロード画面にエラーが出ないことを確認してから本番プロジェクトで運用することをおすすめします。
+
+---
+
+## 開発・テスト・パッケージ生成
+
+このリポジトリは Unity UPM の仕様に従い、テストやビルドスクリプトを `~` 付きフォルダ（`Tests~/`, `Tools~/`, `Dist~/`）に配置しているため、UPM 導入時に Unity プロジェクトへ不要なファイルがインポートされません。
+
+```bash
+# C# 9.0 コンパイル検証 & 自動テスト実行
+dotnet run --project Tests~/VrcAssetCompresser.Tests/VrcAssetCompresser.Tests.csproj
+
+# .meta 同期 & .unitypackage 生成・検証
+python3 Tools~/build_unitypackage.py
+```
+
+---
+
+## License
+
+MIT License — see [LICENSE](LICENSE).

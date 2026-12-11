@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build (C# 9.0) & Run Unit Tests
+        run: dotnet run --project Tests~/VrcAssetCompresser.Tests/VrcAssetCompresser.Tests.csproj
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build & Verify .unitypackage
+        run: python3 Tools~/build_unitypackage.py
+
+      - name: Upload .unitypackage Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VrcAssetCompresser-unitypackage
+          path: Dist~/*.unitypackage

@@ -1,0 +1,14 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# .NET build artifacts (Tests~)
+Tests~/VrcAssetCompresser.Tests/bin/
+Tests~/VrcAssetCompresser.Tests/obj/
+
+# Python cache
+Tools~/__pycache__/
+*.pyc
