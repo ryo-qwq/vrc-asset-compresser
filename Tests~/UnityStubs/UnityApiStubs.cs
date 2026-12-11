@@ -1,0 +1,246 @@
+// Minimal Unity 2022.3.22f1 API stubs used strictly inside Tests~ to verify C# 9.0 compilation
+// of Editor/UnityIntegration/*.cs and Editor/UI/*.cs outside Unity Editor.
+using System;
+using System.Collections.Generic;
+
+namespace UnityEngine
+{
+    public class Object
+    {
+        public string name { get; set; }
+        public int GetInstanceID() { return GetHashCode(); }
+    }
+
+    public class Component : Object
+    {
+        public GameObject gameObject { get; }
+        public Transform transform { get; }
+    }
+
+    public class Transform : Component
+    {
+        public int childCount { get { return 0; } }
+        public Transform GetChild(int index) { return null; }
+    }
+
+    public class GameObject : Object
+    {
+        public Transform transform { get; }
+        public T[] GetComponents<T>() where T : class { return Array.Empty<T>(); }
+    }
+
+    public class Material : Object { }
+
+    public static class RenderSettings
+    {
+        public static Material skybox { get; set; }
+    }
+
+    public struct Vector2
+    {
+        public float x;
+        public float y;
+        public Vector2(float x, float y) { this.x = x; this.y = y; }
+    }
+
+    public class GUIContent
+    {
+        public GUIContent(string text) { }
+        public GUIContent(string text, string tooltip) { }
+    }
+
+    public class GUIStyle { }
+
+    public class GUILayoutOption { }
+
+    public static class GUILayout
+    {
+        public static GUILayoutOption Width(float width) { return new GUILayoutOption(); }
+        public static GUILayoutOption Height(float height) { return new GUILayoutOption(); }
+        public static GUILayoutOption ExpandWidth(bool expand) { return new GUILayoutOption(); }
+        public static void Space(float pixels) { }
+        public static void FlexibleSpace() { }
+        public static void Label(string text, params GUILayoutOption[] options) { }
+        public static void Label(string text, GUIStyle style, params GUILayoutOption[] options) { }
+        public static void Label(GUIContent content, params GUILayoutOption[] options) { }
+        public static bool Button(string text, params GUILayoutOption[] options) { return false; }
+        public static bool Button(string text, GUIStyle style, params GUILayoutOption[] options) { return false; }
+        public static bool Toggle(bool value, string text, GUIStyle style, params GUILayoutOption[] options) { return value; }
+        public static int Toolbar(int selected, string[] texts, params GUILayoutOption[] options) { return selected; }
+    }
+
+    public static class Application
+    {
+        public static string dataPath { get { return string.Empty; } }
+    }
+
+    public static class Debug
+    {
+        public static void Log(object message) { }
+        public static void LogWarning(object message) { }
+        public static void LogError(object message) { }
+    }
+}
+
+namespace UnityEngine.SceneManagement
+{
+    public struct Scene
+    {
+        public string name { get { return string.Empty; } }
+        public string path { get { return string.Empty; } }
+        public bool isLoaded { get { return false; } }
+        public bool isDirty { get { return false; } }
+        public bool IsValid() { return false; }
+        public UnityEngine.GameObject[] GetRootGameObjects() { return Array.Empty<UnityEngine.GameObject>(); }
+    }
+
+    public static class SceneManager
+    {
+        public static int sceneCount { get { return 0; } }
+        public static Scene GetSceneAt(int index) { return default(Scene); }
+        public static Scene GetActiveScene() { return default(Scene); }
+    }
+}
+
+namespace UnityEditor.SceneManagement
+{
+    public static class EditorSceneManager { }
+}
+
+namespace UnityEditor
+{
+    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+    public sealed class MenuItem : Attribute
+    {
+        public MenuItem(string itemName) { }
+    }
+
+    public enum MessageType
+    {
+        None = 0,
+        Info = 1,
+        Warning = 2,
+        Error = 3
+    }
+
+    public enum SerializedPropertyType
+    {
+        Generic = 0,
+        ObjectReference = 1
+    }
+
+    public sealed class SerializedProperty
+    {
+        public SerializedPropertyType propertyType { get { return SerializedPropertyType.Generic; } }
+        public UnityEngine.Object objectReferenceValue { get { return null; } }
+        public bool Next(bool enterChildren) { return false; }
+    }
+
+    public sealed class SerializedObject : IDisposable
+    {
+        public SerializedObject(UnityEngine.Object obj) { }
+        public SerializedProperty GetIterator() { return new SerializedProperty(); }
+        public void Dispose() { }
+    }
+
+    public static class AssetDatabase
+    {
+        public static string[] GetAllAssetPaths() { return Array.Empty<string>(); }
+        public static bool IsValidFolder(string path) { return false; }
+        public static string[] FindAssets(string filter, string[] searchInFolders) { return Array.Empty<string>(); }
+        public static string GUIDToAssetPath(string guid) { return string.Empty; }
+        public static string GetAssetPath(UnityEngine.Object assetObject) { return string.Empty; }
+        public static string[] GetDependencies(string pathName, bool recursive) { return Array.Empty<string>(); }
+        public static UnityEngine.Object[] LoadAllAssetsAtPath(string assetPath) { return Array.Empty<UnityEngine.Object>(); }
+        public static UnityEngine.Object LoadMainAssetAtPath(string assetPath) { return null; }
+        public static void SaveAssets() { }
+        public static void Refresh() { }
+    }
+
+    public static class PrefabUtility
+    {
+        public static T GetCorrespondingObjectFromSource<T>(T componentOrGameObject) where T : UnityEngine.Object { return default(T); }
+    }
+
+    public static class Selection
+    {
+        public static UnityEngine.GameObject[] gameObjects { get { return Array.Empty<UnityEngine.GameObject>(); } }
+        public static UnityEngine.Object activeObject { get; set; }
+    }
+
+    public static class EditorUtility
+    {
+        public static UnityEngine.Object[] CollectDependencies(UnityEngine.Object[] roots) { return Array.Empty<UnityEngine.Object>(); }
+        public static void DisplayProgressBar(string title, string info, float progress) { }
+        public static void ClearProgressBar() { }
+        public static bool DisplayDialog(string title, string message, string ok) { return true; }
+        public static bool DisplayDialog(string title, string message, string ok, string cancel) { return true; }
+        public static int DisplayDialogComplex(string title, string message, string ok, string cancel, string alt) { return 0; }
+        public static void RevealInFinder(string path) { }
+        public static string OpenFolderPanel(string title, string folder, string defaultName) { return string.Empty; }
+    }
+
+    public static class EditorGUIUtility
+    {
+        public static void PingObject(UnityEngine.Object obj) { }
+    }
+
+    public static class EditorStyles
+    {
+        public static UnityEngine.GUIStyle toolbar { get { return new UnityEngine.GUIStyle(); } }
+        public static UnityEngine.GUIStyle toolbarButton { get { return new UnityEngine.GUIStyle(); } }
+        public static UnityEngine.GUIStyle boldLabel { get { return new UnityEngine.GUIStyle(); } }
+        public static UnityEngine.GUIStyle miniLabel { get { return new UnityEngine.GUIStyle(); } }
+        public static UnityEngine.GUIStyle miniBoldLabel { get { return new UnityEngine.GUIStyle(); } }
+        public static UnityEngine.GUIStyle wordWrappedMiniLabel { get { return new UnityEngine.GUIStyle(); } }
+        public static UnityEngine.GUIStyle helpBox { get { return new UnityEngine.GUIStyle(); } }
+        public static UnityEngine.GUIStyle miniButton { get { return new UnityEngine.GUIStyle(); } }
+        public static UnityEngine.GUIStyle miniButtonLeft { get { return new UnityEngine.GUIStyle(); } }
+        public static UnityEngine.GUIStyle miniButtonRight { get { return new UnityEngine.GUIStyle(); } }
+    }
+
+    public static class EditorGUI
+    {
+        public static bool showMixedValue { get; set; }
+        public static void BeginChangeCheck() { }
+        public static bool EndChangeCheck() { return false; }
+
+        public sealed class DisabledScope : IDisposable
+        {
+            public DisabledScope(bool disabled) { }
+            public void Dispose() { }
+        }
+    }
+
+    public static class EditorGUILayout
+    {
+        public static void Space(float width) { }
+        public static void HelpBox(string message, MessageType type) { }
+        public static void BeginHorizontal(params UnityEngine.GUILayoutOption[] options) { }
+        public static void BeginHorizontal(UnityEngine.GUIStyle style, params UnityEngine.GUILayoutOption[] options) { }
+        public static void EndHorizontal() { }
+        public static void BeginVertical(UnityEngine.GUIStyle style, params UnityEngine.GUILayoutOption[] options) { }
+        public static void EndVertical() { }
+        public static UnityEngine.Vector2 BeginScrollView(UnityEngine.Vector2 scrollPosition, params UnityEngine.GUILayoutOption[] options) { return scrollPosition; }
+        public static UnityEngine.Vector2 BeginScrollView(UnityEngine.Vector2 scrollPosition, UnityEngine.GUIStyle style, params UnityEngine.GUILayoutOption[] options) { return scrollPosition; }
+        public static void EndScrollView() { }
+        public static void LabelField(string label, params UnityEngine.GUILayoutOption[] options) { }
+        public static void LabelField(string label, UnityEngine.GUIStyle style, params UnityEngine.GUILayoutOption[] options) { }
+        public static string TextField(string value, params UnityEngine.GUILayoutOption[] options) { return value; }
+        public static string TextField(string label, string text, params UnityEngine.GUILayoutOption[] options) { return text; }
+        public static long LongField(string label, long value, params UnityEngine.GUILayoutOption[] options) { return value; }
+        public static bool Toggle(bool value, params UnityEngine.GUILayoutOption[] options) { return value; }
+        public static bool Toggle(string label, bool value, params UnityEngine.GUILayoutOption[] options) { return value; }
+        public static bool Foldout(bool foldout, string content, bool toggleOnLabelClick) { return foldout; }
+        public static int Popup(string label, int selectedIndex, string[] displayedOptions, params UnityEngine.GUILayoutOption[] options) { return selectedIndex; }
+        public static Enum EnumPopup(string label, Enum selected, params UnityEngine.GUILayoutOption[] options) { return selected; }
+    }
+
+    public class EditorWindow : UnityEngine.Object
+    {
+        public UnityEngine.GUIContent titleContent { get; set; }
+        public UnityEngine.Vector2 minSize { get; set; }
+        public static T GetWindow<T>() where T : EditorWindow, new() { return new T(); }
+        public void Show() { }
+    }
+}

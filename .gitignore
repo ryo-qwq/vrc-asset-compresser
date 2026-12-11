@@ -3,7 +3,6 @@
 Thumbs.db
 *.swp
 *.swo
-*~
 
 # .NET build artifacts (Tests~)
 Tests~/VrcAssetCompresser.Tests/bin/
