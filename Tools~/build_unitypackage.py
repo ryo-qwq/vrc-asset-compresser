@@ -133,11 +133,28 @@ def sync_all_metas(repo_root: Path) -> int:
     return created
 
 
+def add_dir_to_tar(tar: tarfile.TarFile, arcname: str) -> None:
+    info = tarfile.TarInfo(name=arcname)
+    info.type = tarfile.DIRTYPE
+    info.mode = 0o755
+    info.mtime = 1700000000
+    info.uid = 0
+    info.gid = 0
+    info.uname = ""
+    info.gname = ""
+    tar.addfile(info)
+
+
 def add_bytes_to_tar(tar: tarfile.TarFile, arcname: str, data: bytes) -> None:
     info = tarfile.TarInfo(name=arcname)
+    info.type = tarfile.REGTYPE
     info.size = len(data)
     info.mode = 0o644
     info.mtime = 1700000000
+    info.uid = 0
+    info.gid = 0
+    info.uname = ""
+    info.gname = ""
     tar.addfile(info, io.BytesIO(data))
 
 
@@ -193,9 +210,11 @@ def build_unitypackage(repo_root: Path, output_path: Path) -> int:
         seen_guids.add(guid)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(output_path, "w:gz") as tar:
+    # Unity's .unitypackage importer expects standard USTAR format with explicit <guid> directory entries
+    with tarfile.open(output_path, "w:gz", format=tarfile.USTAR_FORMAT) as tar:
         for unity_path, guid, meta_bytes, asset_bytes in entries:
-            add_bytes_to_tar(tar, f"{guid}/pathname", unity_path.encode("utf-8"))
+            add_dir_to_tar(tar, guid)
+            add_bytes_to_tar(tar, f"{guid}/pathname", (unity_path + "\n").encode("utf-8"))
             add_bytes_to_tar(tar, f"{guid}/asset.meta", meta_bytes)
             if asset_bytes is not None:
                 add_bytes_to_tar(tar, f"{guid}/asset", asset_bytes)
@@ -209,7 +228,14 @@ def verify_unitypackage(package_path: Path, expected_count: int) -> None:
     grouped = {}
     with tarfile.open(package_path, "r:gz") as tar:
         for member in tar.getmembers():
-            parts = member.name.split("/")
+            name = member.name.rstrip("/")
+            parts = name.split("/")
+            if len(parts) == 1 and member.isdir():
+                guid = parts[0]
+                if not re.fullmatch(r"[0-9a-f]{32}", guid):
+                    raise ValueError(f"Invalid GUID directory in unitypackage: {guid}")
+                grouped.setdefault(guid, set()).add("dir")
+                continue
             if len(parts) != 2:
                 raise ValueError(f"Unexpected tar member path: {member.name}")
             guid, kind = parts
@@ -221,8 +247,8 @@ def verify_unitypackage(package_path: Path, expected_count: int) -> None:
         raise ValueError(f"Expected {expected_count} GUID entries, found {len(grouped)}")
 
     for guid, kinds in grouped.items():
-        if "pathname" not in kinds or "asset.meta" not in kinds:
-            raise ValueError(f"GUID {guid} missing pathname or asset.meta: {kinds}")
+        if "dir" not in kinds or "pathname" not in kinds or "asset.meta" not in kinds:
+            raise ValueError(f"GUID {guid} missing dir/pathname/asset.meta: {kinds}")
 
 
 def main() -> int:
