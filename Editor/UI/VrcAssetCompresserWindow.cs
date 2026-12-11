@@ -95,7 +95,7 @@ namespace VrcAssetCompresser.UI
         private void DrawHeader()
         {
             EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-            GUILayout.Label("VRC Asset Compresser  v0.1.0", EditorStyles.boldLabel);
+            GUILayout.Label("VRC Asset Compresser  v0.2.0", EditorStyles.boldLabel);
             GUILayout.FlexibleSpace();
             string langLabel = _config.Language == UiLanguage.Japanese ? "日本語 / EN" : "EN / 日本語";
             if (GUILayout.Button(langLabel, EditorStyles.toolbarButton, GUILayout.Width(84f)))
@@ -143,6 +143,26 @@ namespace VrcAssetCompresser.UI
             if (EditorGUI.EndChangeCheck())
             {
                 _config.SplitMode = (ArchiveSplitMode)splitIdx;
+                SettingsStore.Save(_config);
+            }
+
+            // PNG compression mode selector
+            string[] pngModeLabels = GetPngModeLabels();
+            EditorGUI.BeginChangeCheck();
+            int pngModeIdx = EditorGUILayout.Popup(T("scan.pngMode"), (int)_config.PngMode, pngModeLabels);
+            if (EditorGUI.EndChangeCheck())
+            {
+                _config.PngMode = (PngCompressionMode)pngModeIdx;
+                SettingsStore.Save(_config);
+            }
+
+            // PNG max-resolution downscaling selector
+            string[] maxResLabels = GetMaxResLabels();
+            EditorGUI.BeginChangeCheck();
+            int maxResIdx = EditorGUILayout.Popup(T("scan.maxRes"), (int)_config.PngMaxResolution, maxResLabels);
+            if (EditorGUI.EndChangeCheck())
+            {
+                _config.PngMaxResolution = (TextureMaxResolution)maxResIdx;
                 SettingsStore.Save(_config);
             }
 
@@ -325,9 +345,20 @@ namespace VrcAssetCompresser.UI
             }
 
             string archiveDir = UnityArchiveWorkflow.GetArchiveDirectoryFullPath(_config);
+            string confirmBody = TF("scan.confirmArchiveBody", selectedCount, FormatUtils.FormatBytes(selectedBytes), archiveDir);
+            if (_config.PngMode != PngCompressionMode.Lossless || _config.PngMaxResolution != TextureMaxResolution.Original)
+            {
+                string[] pngLabels = GetPngModeLabels();
+                string[] resLabels = GetMaxResLabels();
+                confirmBody += TF(
+                    "scan.confirmPngSummary",
+                    pngLabels[(int)_config.PngMode],
+                    resLabels[(int)_config.PngMaxResolution]);
+            }
+
             bool confirmed = EditorUtility.DisplayDialog(
                 T("scan.confirmArchiveTitle"),
-                TF("scan.confirmArchiveBody", selectedCount, FormatUtils.FormatBytes(selectedBytes), archiveDir),
+                confirmBody,
                 T("restore.ok"),
                 T("restore.cancel"));
 
@@ -343,15 +374,22 @@ namespace VrcAssetCompresser.UI
             {
                 long savedBytes = Math.Max(0, batch.TotalOriginalBytes - batch.TotalArchiveBytes);
                 double percent = FormatUtils.CalculateReductionPercent(batch.TotalOriginalBytes, batch.TotalArchiveBytes);
+                string successBody = TF("scan.archiveSuccessBody",
+                    batch.TotalArchivedAssets,
+                    batch.CreatedArchives.Count,
+                    FormatUtils.FormatBytes(batch.TotalOriginalBytes),
+                    FormatUtils.FormatBytes(batch.TotalArchiveBytes),
+                    FormatUtils.FormatBytes(savedBytes),
+                    percent);
+
+                if (batch.TotalTranscodedPngs > 0 || batch.TotalDownscaledPngs > 0)
+                {
+                    successBody += TF("scan.archiveSuccessPngStats", batch.TotalTranscodedPngs, batch.TotalDownscaledPngs);
+                }
+
                 EditorUtility.DisplayDialog(
                     T("scan.archiveSuccessTitle"),
-                    TF("scan.archiveSuccessBody",
-                        batch.TotalArchivedAssets,
-                        batch.CreatedArchives.Count,
-                        FormatUtils.FormatBytes(batch.TotalOriginalBytes),
-                        FormatUtils.FormatBytes(batch.TotalArchiveBytes),
-                        FormatUtils.FormatBytes(savedBytes),
-                        percent),
+                    successBody,
                     "OK");
 
                 RefreshArchiveList();
@@ -489,6 +527,18 @@ namespace VrcAssetCompresser.UI
                     FormatUtils.FormatBytes(archive.ArchiveFileBytes),
                     FormatUtils.FormatBytes(savedBytes)),
                 EditorStyles.miniLabel);
+
+            if (archive.Manifest != null)
+            {
+                if (archive.Manifest.HasTranscodedEntries)
+                {
+                    EditorGUILayout.LabelField(T("restore.pngTranscodedBadge"), EditorStyles.miniBoldLabel);
+                }
+                else if (archive.Manifest.HasDownscaledEntries)
+                {
+                    EditorGUILayout.LabelField(T("restore.pngDownscaledBadge"), EditorStyles.miniBoldLabel);
+                }
+            }
 
             // Expanded partial-restore tree
             if (isExpanded)
@@ -639,6 +689,28 @@ namespace VrcAssetCompresser.UI
             EditorGUILayout.EndVertical();
             EditorGUILayout.Space(8f);
 
+            // PNG compression & resize settings
+            EditorGUILayout.LabelField(T("settings.pngSection"), EditorStyles.boldLabel);
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+
+            EditorGUI.BeginChangeCheck();
+            _config.PngMode = (PngCompressionMode)EditorGUILayout.Popup(T("scan.pngMode"), (int)_config.PngMode, GetPngModeLabels());
+            _config.PngMaxResolution = (TextureMaxResolution)EditorGUILayout.Popup(T("scan.maxRes"), (int)_config.PngMaxResolution, GetMaxResLabels());
+            _config.PngJpegQuality = EditorGUILayout.IntSlider(
+                T("settings.pngQuality"),
+                _config.GetClampedJpegQuality(),
+                CompresserConfig.MinJpegQuality,
+                CompresserConfig.MaxJpegQuality);
+            _config.ProtectNormalMapsFromLossy = EditorGUILayout.Toggle(T("settings.protectNormalMaps"), _config.ProtectNormalMapsFromLossy);
+
+            if (EditorGUI.EndChangeCheck())
+            {
+                SettingsStore.Save(_config);
+            }
+
+            EditorGUILayout.EndVertical();
+            EditorGUILayout.Space(8f);
+
             // User Exclusions
             EditorGUILayout.LabelField(T("settings.exclusions"), EditorStyles.boldLabel);
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
@@ -771,6 +843,26 @@ namespace VrcAssetCompresser.UI
             }
 
             return isoUtc;
+        }
+
+        private string[] GetPngModeLabels()
+        {
+            return new[]
+            {
+                T("scan.pngMode.lossless"),
+                T("scan.pngMode.lossy")
+            };
+        }
+
+        private string[] GetMaxResLabels()
+        {
+            return new[]
+            {
+                T("scan.maxRes.original"),
+                T("scan.maxRes.2048"),
+                T("scan.maxRes.1024"),
+                T("scan.maxRes.512")
+            };
         }
 
         private string T(string key)

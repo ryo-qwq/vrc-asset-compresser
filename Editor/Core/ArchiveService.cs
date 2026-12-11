@@ -19,6 +19,8 @@ namespace VrcAssetCompresser.Core
         public string ZipFullPath = string.Empty;
         public string SplitGroup = "All";
         public int AssetCount;
+        public int TranscodedPngCount;
+        public int DownscaledPngCount;
         public long OriginalBytes;
         public long ArchiveFileBytes;
         public List<string> ArchivedAssetPaths = new List<string>();
@@ -40,6 +42,32 @@ namespace VrcAssetCompresser.Core
                 for (int i = 0; i < CreatedArchives.Count; i++)
                 {
                     total += CreatedArchives[i].AssetCount;
+                }
+                return total;
+            }
+        }
+
+        public int TotalTranscodedPngs
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < CreatedArchives.Count; i++)
+                {
+                    total += CreatedArchives[i].TranscodedPngCount;
+                }
+                return total;
+            }
+        }
+
+        public int TotalDownscaledPngs
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < CreatedArchives.Count; i++)
+                {
+                    total += CreatedArchives[i].DownscaledPngCount;
                 }
                 return total;
             }
@@ -133,6 +161,31 @@ namespace VrcAssetCompresser.Core
             string sceneSummary,
             Action<float, string> progressCallback = null)
         {
+            return CreateArchives(
+                projectRoot,
+                archiveDirectory,
+                assetPaths,
+                splitMode,
+                compressionLevel,
+                deleteEmptyFolders,
+                sceneSummary,
+                null,
+                null,
+                progressCallback);
+        }
+
+        public static ArchiveBatchResult CreateArchives(
+            string projectRoot,
+            string archiveDirectory,
+            IEnumerable<string> assetPaths,
+            ArchiveSplitMode splitMode,
+            CompressionLevel compressionLevel,
+            bool deleteEmptyFolders,
+            string sceneSummary,
+            PngArchiveOptions pngOptions,
+            IPngTranscoder pngTranscoder,
+            Action<float, string> progressCallback = null)
+        {
             var result = new ArchiveBatchResult();
             if (string.IsNullOrWhiteSpace(projectRoot) || !Directory.Exists(projectRoot))
             {
@@ -203,6 +256,8 @@ namespace VrcAssetCompresser.Core
                         compressionLevel,
                         deleteEmptyFolders,
                         sceneSummary,
+                        pngOptions,
+                        pngTranscoder,
                         result,
                         ref processedAssets,
                         totalAssets,
@@ -386,7 +441,8 @@ namespace VrcAssetCompresser.Core
             IEnumerable<string> selectedPathsOrFolders,
             RestoreConflictPolicy conflictPolicy,
             bool deleteArchiveIfFullyRestored = false,
-            Action<float, string> progressCallback = null)
+            Action<float, string> progressCallback = null,
+            IPngTranscoder pngTranscoder = null)
         {
             var result = new RestoreResult();
             if (string.IsNullOrWhiteSpace(zipFullPath) || !File.Exists(zipFullPath))
@@ -468,17 +524,43 @@ namespace VrcAssetCompresser.Core
                     string assetPath = rec.AssetPath;
                     progressCallback?.Invoke((float)i / Math.Max(1, targets.Count), assetPath);
 
-                    if (!entryLookup.TryGetValue(assetPath, out ZipArchiveEntry assetEntry))
-                    {
-                        result.Errors.Add("Missing asset entry in ZIP: " + assetPath);
-                        continue;
-                    }
-
                     string destAssetFull = PathUtils.ResolveSafeFullPath(projectRoot, assetPath);
                     bool exists = File.Exists(destAssetFull);
                     if (exists && conflictPolicy == RestoreConflictPolicy.SkipExisting)
                     {
                         result.SkippedAssetPaths.Add(assetPath);
+                        continue;
+                    }
+
+                    ZipArchiveEntry rawAssetEntry = null;
+                    ZipArchiveEntry rgbPayloadEntry = null;
+                    ZipArchiveEntry alphaPayloadEntry = null;
+
+                    if (rec.IsTranscoded)
+                    {
+                        if (pngTranscoder == null)
+                        {
+                            result.Errors.Add("Cannot restore transcoded PNG '" + assetPath + "': PNG transcoder is not available.");
+                            continue;
+                        }
+
+                        if (string.IsNullOrEmpty(rec.PayloadEntryPath) ||
+                            !entryLookup.TryGetValue(rec.PayloadEntryPath, out rgbPayloadEntry))
+                        {
+                            result.Errors.Add("Missing transcoded RGB payload entry in ZIP: " + rec.PayloadEntryPath);
+                            continue;
+                        }
+
+                        if (!string.IsNullOrEmpty(rec.AlphaEntryPath) &&
+                            !entryLookup.TryGetValue(rec.AlphaEntryPath, out alphaPayloadEntry))
+                        {
+                            result.Errors.Add("Missing transcoded Alpha payload entry in ZIP: " + rec.AlphaEntryPath);
+                            continue;
+                        }
+                    }
+                    else if (!entryLookup.TryGetValue(assetPath, out rawAssetEntry))
+                    {
+                        result.Errors.Add("Missing asset entry in ZIP: " + assetPath);
                         continue;
                     }
 
@@ -510,7 +592,21 @@ namespace VrcAssetCompresser.Core
                             Directory.CreateDirectory(parentDir);
                         }
 
-                        ExtractEntryToFile(assetEntry, destAssetFull);
+                        if (rec.IsTranscoded)
+                        {
+                            byte[] rgbBytes = ReadEntryBytes(rgbPayloadEntry);
+                            byte[] alphaBytes = alphaPayloadEntry != null ? ReadEntryBytes(alphaPayloadEntry) : null;
+                            byte[] decodedPng = pngTranscoder.DecodeToPng(rgbBytes, alphaBytes);
+                            if (decodedPng == null || decodedPng.Length == 0)
+                            {
+                                throw new InvalidDataException("Decoded PNG output was empty.");
+                            }
+                            File.WriteAllBytes(destAssetFull, decodedPng);
+                        }
+                        else
+                        {
+                            ExtractEntryToFile(rawAssetEntry, destAssetFull);
+                        }
 
                         string metaRel = assetPath + ".meta";
                         if (entryLookup.TryGetValue(metaRel, out ZipArchiveEntry metaEntry))
@@ -555,6 +651,8 @@ namespace VrcAssetCompresser.Core
             CompressionLevel compressionLevel,
             bool deleteEmptyFolders,
             string sceneSummary,
+            PngArchiveOptions pngOptions,
+            IPngTranscoder pngTranscoder,
             ArchiveBatchResult batchResult,
             ref int processedAssets,
             int totalAssets,
@@ -573,6 +671,8 @@ namespace VrcAssetCompresser.Core
             var folderMetaCandidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var archivedFullFilesToDelete = new List<string>();
             var archivedRelativePaths = new List<string>();
+            int transcodedPngCount = 0;
+            int downscaledPngCount = 0;
 
             // Phase 1: Write temporary ZIP archive
             using (var stream = new FileStream(tempZipPath, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -592,14 +692,100 @@ namespace VrcAssetCompresser.Core
                     }
 
                     var fileInfo = new FileInfo(fullAssetPath);
+                    DateTime lastWriteUtc = fileInfo.LastWriteTimeUtc;
                     string metaRelPath = assetPath + ".meta";
                     string fullMetaPath = fullAssetPath + ".meta";
                     bool hasMeta = File.Exists(fullMetaPath);
                     string guid = hasMeta ? PathUtils.TryReadGuidFromMeta(fullMetaPath) : string.Empty;
 
-                    // Add asset file
-                    AddFileToZip(zip, fullAssetPath, assetPath, compressionLevel);
-                    expectedEntries.Add(assetPath);
+                    var entryRecord = new ArchiveEntryRecord
+                    {
+                        AssetPath = assetPath,
+                        HasMeta = hasMeta,
+                        OriginalBytes = fileInfo.Length,
+                        CompressedBytes = 0, // Populated during verification pass
+                        Guid = guid,
+                        StorageKind = ArchiveEntryRecord.StorageKindRaw
+                    };
+
+                    PngTranscodeResult transcodeResult = null;
+                    bool isPng = assetPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+                    if (isPng && pngOptions != null && pngOptions.IsActive && pngTranscoder != null)
+                    {
+                        try
+                        {
+                            byte[] rawPngBytes = File.ReadAllBytes(fullAssetPath);
+                            string metaText = hasMeta ? File.ReadAllText(fullMetaPath, Encoding.UTF8) : null;
+                            transcodeResult = pngTranscoder.TryProcessPng(rawPngBytes, assetPath, metaText, pngOptions);
+                        }
+                        catch (Exception ex)
+                        {
+                            batchResult.Warnings.Add(string.Format(
+                                CultureInfo.InvariantCulture,
+                                "PNG optimization failed for '{0}', falling back to raw file: {1}",
+                                assetPath,
+                                ex.Message));
+                            transcodeResult = null;
+                        }
+                    }
+
+                    if (transcodeResult != null &&
+                        transcodeResult.Applied &&
+                        transcodeResult.IsTranscodedJpg &&
+                        transcodeResult.PrimaryBytes != null &&
+                        transcodeResult.PrimaryBytes.Length > 0)
+                    {
+                        string payloadPath = string.Format(CultureInfo.InvariantCulture, ".vrc-asset-compresser/payloads/{0:D6}_rgb.jpg", i);
+                        WriteBytesEntry(zip, payloadPath, transcodeResult.PrimaryBytes, lastWriteUtc, compressionLevel);
+                        expectedEntries.Add(payloadPath);
+
+                        entryRecord.StorageKind = ArchiveEntryRecord.StorageKindTranscodedJpg;
+                        entryRecord.PayloadEntryPath = payloadPath;
+                        entryRecord.OriginalWidth = transcodeResult.OriginalWidth;
+                        entryRecord.OriginalHeight = transcodeResult.OriginalHeight;
+                        entryRecord.ArchivedWidth = transcodeResult.OutputWidth;
+                        entryRecord.ArchivedHeight = transcodeResult.OutputHeight;
+
+                        if (transcodeResult.AlphaPngBytes != null && transcodeResult.AlphaPngBytes.Length > 0)
+                        {
+                            string alphaPath = string.Format(CultureInfo.InvariantCulture, ".vrc-asset-compresser/payloads/{0:D6}_alpha.png", i);
+                            WriteBytesEntry(zip, alphaPath, transcodeResult.AlphaPngBytes, lastWriteUtc, compressionLevel);
+                            expectedEntries.Add(alphaPath);
+                            entryRecord.AlphaEntryPath = alphaPath;
+                        }
+
+                        transcodedPngCount++;
+                        if (transcodeResult.WasDownscaled)
+                        {
+                            downscaledPngCount++;
+                        }
+                    }
+                    else if (transcodeResult != null &&
+                             transcodeResult.Applied &&
+                             !transcodeResult.IsTranscodedJpg &&
+                             transcodeResult.PrimaryBytes != null &&
+                             transcodeResult.PrimaryBytes.Length > 0)
+                    {
+                        WriteBytesEntry(zip, assetPath, transcodeResult.PrimaryBytes, lastWriteUtc, compressionLevel);
+                        expectedEntries.Add(assetPath);
+
+                        entryRecord.OriginalWidth = transcodeResult.OriginalWidth;
+                        entryRecord.OriginalHeight = transcodeResult.OriginalHeight;
+                        entryRecord.ArchivedWidth = transcodeResult.OutputWidth;
+                        entryRecord.ArchivedHeight = transcodeResult.OutputHeight;
+
+                        if (transcodeResult.WasDownscaled)
+                        {
+                            downscaledPngCount++;
+                        }
+                    }
+                    else
+                    {
+                        // Store original file untouched
+                        AddFileToZip(zip, fullAssetPath, assetPath, compressionLevel);
+                        expectedEntries.Add(assetPath);
+                    }
+
                     archivedFullFilesToDelete.Add(fullAssetPath);
 
                     // Add companion .meta file if present
@@ -627,14 +813,7 @@ namespace VrcAssetCompresser.Core
                         }
                     }
 
-                    manifest.Entries.Add(new ArchiveEntryRecord
-                    {
-                        AssetPath = assetPath,
-                        HasMeta = hasMeta,
-                        OriginalBytes = fileInfo.Length,
-                        CompressedBytes = 0, // Populated during verification pass
-                        Guid = guid
-                    });
+                    manifest.Entries.Add(entryRecord);
                     archivedRelativePaths.Add(assetPath);
                 }
 
@@ -662,9 +841,25 @@ namespace VrcAssetCompresser.Core
             // Update manifest compressed sizes in-place so UI can display per-entry compressed bytes accurately
             for (int i = 0; i < manifest.Entries.Count; i++)
             {
-                if (compressedSizes.TryGetValue(manifest.Entries[i].AssetPath, out long compBytes))
+                ArchiveEntryRecord rec = manifest.Entries[i];
+                if (rec.IsTranscoded)
                 {
-                    manifest.Entries[i].CompressedBytes = compBytes;
+                    long payloadComp = 0;
+                    if (!string.IsNullOrEmpty(rec.PayloadEntryPath) &&
+                        compressedSizes.TryGetValue(rec.PayloadEntryPath, out long rgbComp))
+                    {
+                        payloadComp += rgbComp;
+                    }
+                    if (!string.IsNullOrEmpty(rec.AlphaEntryPath) &&
+                        compressedSizes.TryGetValue(rec.AlphaEntryPath, out long alphaComp))
+                    {
+                        payloadComp += alphaComp;
+                    }
+                    rec.CompressedBytes = payloadComp;
+                }
+                else if (compressedSizes.TryGetValue(rec.AssetPath, out long compBytes))
+                {
+                    rec.CompressedBytes = compBytes;
                 }
             }
 
@@ -712,6 +907,8 @@ namespace VrcAssetCompresser.Core
                 ZipFullPath = finalZipPath,
                 SplitGroup = group.GroupName,
                 AssetCount = manifest.Entries.Count,
+                TranscodedPngCount = transcodedPngCount,
+                DownscaledPngCount = downscaledPngCount,
                 OriginalBytes = manifest.TotalOriginalBytes,
                 ArchiveFileBytes = finalInfo.Length,
                 ArchivedAssetPaths = archivedRelativePaths
@@ -929,12 +1126,41 @@ namespace VrcAssetCompresser.Core
             }
         }
 
+        private static void WriteBytesEntry(
+            ZipArchive zip,
+            string entryPath,
+            byte[] data,
+            DateTime lastWriteUtc,
+            CompressionLevel compressionLevel)
+        {
+            ZipArchiveEntry entry = zip.CreateEntry(entryPath, compressionLevel);
+            if (lastWriteUtc.Year >= 1980 && lastWriteUtc.Year <= 2107)
+            {
+                entry.LastWriteTime = new DateTimeOffset(DateTime.SpecifyKind(lastWriteUtc, DateTimeKind.Utc), TimeSpan.Zero);
+            }
+
+            using (Stream entryStream = entry.Open())
+            {
+                entryStream.Write(data, 0, data.Length);
+            }
+        }
+
         private static void ExtractEntryToFile(ZipArchiveEntry entry, string destinationFullPath)
         {
             using (Stream entryStream = entry.Open())
             using (var fileStream = new FileStream(destinationFullPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 entryStream.CopyTo(fileStream);
+            }
+        }
+
+        private static byte[] ReadEntryBytes(ZipArchiveEntry entry)
+        {
+            using (Stream entryStream = entry.Open())
+            using (var ms = new MemoryStream())
+            {
+                entryStream.CopyTo(ms);
+                return ms.ToArray();
             }
         }
 

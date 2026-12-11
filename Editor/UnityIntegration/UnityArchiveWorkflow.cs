@@ -44,6 +44,7 @@ namespace VrcAssetCompresser.UnityIntegration
 
             try
             {
+                PngArchiveOptions pngOptions = PngArchiveOptions.FromConfig(config);
                 ArchiveBatchResult result = ArchiveService.CreateArchives(
                     projectRoot,
                     archiveDir,
@@ -52,6 +53,8 @@ namespace VrcAssetCompresser.UnityIntegration
                     config.GetZipCompressionLevel(),
                     config.DeleteEmptyFolders,
                     sceneSummary,
+                    pngOptions,
+                    UnityPngTranscoder.Instance,
                     (progress, info) =>
                     {
                         EditorUtility.DisplayProgressBar("VRC Asset Compresser - Archiving", info, progress);
@@ -101,7 +104,8 @@ namespace VrcAssetCompresser.UnityIntegration
                     (progress, info) =>
                     {
                         EditorUtility.DisplayProgressBar("VRC Asset Compresser - Restoring", info, progress);
-                    });
+                    },
+                    UnityPngTranscoder.Instance);
 
                 EditorUtility.ClearProgressBar();
                 AssetDatabase.Refresh();

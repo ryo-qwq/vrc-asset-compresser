@@ -9,6 +9,7 @@ namespace UnityEngine
     {
         public string name { get; set; }
         public int GetInstanceID() { return GetHashCode(); }
+        public static void DestroyImmediate(Object obj) { }
     }
 
     public class Component : Object
@@ -30,6 +31,51 @@ namespace UnityEngine
     }
 
     public class Material : Object { }
+
+    public struct Color32
+    {
+        public byte r;
+        public byte g;
+        public byte b;
+        public byte a;
+
+        public Color32(byte r, byte g, byte b, byte a)
+        {
+            this.r = r;
+            this.g = g;
+            this.b = b;
+            this.a = a;
+        }
+    }
+
+    public enum TextureFormat
+    {
+        RGB24 = 3,
+        RGBA32 = 4
+    }
+
+    public class Texture2D : Object
+    {
+        public int width { get; }
+        public int height { get; }
+
+        public Texture2D(int width, int height, TextureFormat textureFormat, bool mipChain)
+        {
+            this.width = width;
+            this.height = height;
+        }
+
+        public Color32[] GetPixels32() { return Array.Empty<Color32>(); }
+        public void SetPixels32(Color32[] colors) { }
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
+    }
+
+    public static class ImageConversion
+    {
+        public static bool LoadImage(Texture2D tex, byte[] data, bool markNonReadable) { return false; }
+        public static byte[] EncodeToPNG(Texture2D tex) { return Array.Empty<byte>(); }
+        public static byte[] EncodeToJPG(Texture2D tex, int quality) { return Array.Empty<byte>(); }
+    }
 
     public static class RenderSettings
     {
@@ -234,6 +280,7 @@ namespace UnityEditor
         public static bool Foldout(bool foldout, string content, bool toggleOnLabelClick) { return foldout; }
         public static int Popup(string label, int selectedIndex, string[] displayedOptions, params UnityEngine.GUILayoutOption[] options) { return selectedIndex; }
         public static Enum EnumPopup(string label, Enum selected, params UnityEngine.GUILayoutOption[] options) { return selected; }
+        public static int IntSlider(string label, int value, int leftValue, int rightValue, params UnityEngine.GUILayoutOption[] options) { return value; }
     }
 
     public class EditorWindow : UnityEngine.Object

@@ -30,14 +30,36 @@ namespace VrcAssetCompresser.Core
         English = 1
     }
 
+    public enum PngCompressionMode
+    {
+        Lossless = 0,
+        HighQualityLossy = 1
+    }
+
+    public enum TextureMaxResolution
+    {
+        Original = 0,
+        Max2048 = 1,
+        Max1024 = 2,
+        Max512 = 3
+    }
+
     public sealed class CompresserConfig
     {
         public const string DefaultArchiveDirectoryName = "ArchivedAssets";
+        public const int MinJpegQuality = 60;
+        public const int MaxJpegQuality = 98;
+        public const int DefaultJpegQuality = 92;
 
         public ScanScopeMode ScanScope = ScanScopeMode.ActiveScene;
         public ArchiveSplitMode SplitMode = ArchiveSplitMode.SingleArchive;
         public ArchiveCompressionPreset CompressionPreset = ArchiveCompressionPreset.Optimal;
         public UiLanguage Language = UiLanguage.Japanese;
+
+        public PngCompressionMode PngMode = PngCompressionMode.Lossless;
+        public TextureMaxResolution PngMaxResolution = TextureMaxResolution.Original;
+        public int PngJpegQuality = DefaultJpegQuality;
+        public bool ProtectNormalMapsFromLossy = true;
 
         public string ArchiveDirectoryName = DefaultArchiveDirectoryName;
         public bool ProtectAllSceneFiles = true;
@@ -56,6 +78,40 @@ namespace VrcAssetCompresser.Core
                 : CompressionLevel.Optimal;
         }
 
+        public int GetMaxResolutionPixels()
+        {
+            switch (PngMaxResolution)
+            {
+                case TextureMaxResolution.Max2048:
+                    return 2048;
+                case TextureMaxResolution.Max1024:
+                    return 1024;
+                case TextureMaxResolution.Max512:
+                    return 512;
+                case TextureMaxResolution.Original:
+                default:
+                    return 0;
+            }
+        }
+
+        public int GetClampedJpegQuality()
+        {
+            return ClampJpegQuality(PngJpegQuality);
+        }
+
+        public static int ClampJpegQuality(int quality)
+        {
+            if (quality < MinJpegQuality)
+            {
+                return MinJpegQuality;
+            }
+            if (quality > MaxJpegQuality)
+            {
+                return MaxJpegQuality;
+            }
+            return quality;
+        }
+
         public CompresserConfig Clone()
         {
             return new CompresserConfig
@@ -64,6 +120,10 @@ namespace VrcAssetCompresser.Core
                 SplitMode = SplitMode,
                 CompressionPreset = CompressionPreset,
                 Language = Language,
+                PngMode = PngMode,
+                PngMaxResolution = PngMaxResolution,
+                PngJpegQuality = GetClampedJpegQuality(),
+                ProtectNormalMapsFromLossy = ProtectNormalMapsFromLossy,
                 ArchiveDirectoryName = ArchiveDirectoryName,
                 ProtectAllSceneFiles = ProtectAllSceneFiles,
                 DeleteEmptyFolders = DeleteEmptyFolders,
@@ -83,6 +143,10 @@ namespace VrcAssetCompresser.Core
                 { "splitMode", SplitMode.ToString() },
                 { "compressionPreset", CompressionPreset.ToString() },
                 { "language", Language.ToString() },
+                { "pngMode", PngMode.ToString() },
+                { "pngMaxResolution", PngMaxResolution.ToString() },
+                { "pngJpegQuality", GetClampedJpegQuality() },
+                { "protectNormalMapsFromLossy", ProtectNormalMapsFromLossy },
                 { "archiveDirectoryName", string.IsNullOrWhiteSpace(ArchiveDirectoryName) ? DefaultArchiveDirectoryName : ArchiveDirectoryName.Trim() },
                 { "protectAllSceneFiles", ProtectAllSceneFiles },
                 { "deleteEmptyFolders", DeleteEmptyFolders },
@@ -130,6 +194,19 @@ namespace VrcAssetCompresser.Core
                 {
                     config.Language = language;
                 }
+
+                if (Enum.TryParse(SimpleJson.GetString(dict, "pngMode"), true, out PngCompressionMode pngMode))
+                {
+                    config.PngMode = pngMode;
+                }
+
+                if (Enum.TryParse(SimpleJson.GetString(dict, "pngMaxResolution"), true, out TextureMaxResolution maxRes))
+                {
+                    config.PngMaxResolution = maxRes;
+                }
+
+                config.PngJpegQuality = ClampJpegQuality(SimpleJson.GetInt(dict, "pngJpegQuality", DefaultJpegQuality));
+                config.ProtectNormalMapsFromLossy = SimpleJson.GetBool(dict, "protectNormalMapsFromLossy", true);
 
                 string dirName = SimpleJson.GetString(dict, "archiveDirectoryName", DefaultArchiveDirectoryName);
                 config.ArchiveDirectoryName = string.IsNullOrWhiteSpace(dirName) ? DefaultArchiveDirectoryName : dirName.Trim();

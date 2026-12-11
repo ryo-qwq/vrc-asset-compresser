@@ -24,6 +24,11 @@ namespace VrcAssetCompresser.Tests
             RunTest("ConfigAndSimpleJson_UnicodeAndRoundTrip", TestConfigAndSimpleJson);
             RunTest("FallbackSummary_ReadsArchiveWithoutManifest", TestFallbackWithoutManifest);
             RunTest("FolderTreeView_BuildAndTriStateLogic", TestFolderTreeView);
+            RunTest("PixelResizer_DimensionsHalvingAreaAverageAndAlphaWeighting", TestPixelResizer);
+            RunTest("PngMetaUtils_DetectsNormalMapsFromMetaAndSuffixes", TestPngMetaUtils);
+            RunTest("PngTranscodingArchive_LossyAlphaNormalProtectionAndRestore", TestPngTranscodingArchiveAndRestore);
+            RunTest("PngDownscaleLossless_StoresAtAssetPathAndRestoresWithoutTranscoder", TestPngLosslessDownscaleArchive);
+            RunTest("ConfigAndManifest_BackwardsCompatibleV1AndV2RoundTrip", TestConfigAndManifestCompatibility);
 
             Console.WriteLine();
             Console.WriteLine("========================================");
@@ -503,6 +508,323 @@ namespace VrcAssetCompresser.Tests
 
             tree.SetAllSelected(true);
             Assert(tree.GetSelectedPaths().Count == 3, "Select all paths count");
+        }
+
+        private static void TestPixelResizer()
+        {
+            Assert(PixelResizer.ComputeTargetDimensions(4096, 4096, 2048, out int w1, out int h1) && w1 == 2048 && h1 == 2048, "4096->2048");
+            Assert(PixelResizer.ComputeTargetDimensions(4096, 2048, 1024, out int w2, out int h2) && w2 == 1024 && h2 == 512, "4096x2048->1024x512");
+            Assert(PixelResizer.ComputeTargetDimensions(1500, 3000, 2048, out int w3, out int h3) && w3 == 1024 && h3 == 2048, "1500x3000->1024x2048");
+            Assert(!PixelResizer.ComputeTargetDimensions(1024, 2048, 2048, out _, out _), "No upscale when <= max");
+            Assert(!PixelResizer.ComputeTargetDimensions(4096, 4096, 0, out _, out _), "Original resolution when max=0");
+
+            // Alpha-weighted 2x2 halving: 1 opaque white pixel + 3 transparent black pixels must not bleed black into RGB
+            var alphaEdge = new Rgba32[]
+            {
+                new Rgba32(255, 255, 255, 255),
+                new Rgba32(0, 0, 0, 0),
+                new Rgba32(0, 0, 0, 0),
+                new Rgba32(0, 0, 0, 0)
+            };
+            Rgba32[] halved = PixelResizer.ResizeRgba(alphaEdge, 2, 2, 1, 1);
+            Assert(halved.Length == 1, "2x2->1x1 length");
+            Assert(halved[0].R == 255 && halved[0].G == 255 && halved[0].B == 255, "Alpha-weighted RGB stays 255 without dark fringe");
+            Assert(halved[0].A == 64, "Average alpha (255/4 rounded = 64)");
+
+            // Hidden RGB preservation when all pixels are alpha == 0
+            var zeroAlpha = new Rgba32[]
+            {
+                new Rgba32(120, 80, 40, 0),
+                new Rgba32(120, 80, 40, 0),
+                new Rgba32(120, 80, 40, 0),
+                new Rgba32(120, 80, 40, 0)
+            };
+            Rgba32[] halvedZero = PixelResizer.ResizeRgba(zeroAlpha, 2, 2, 1, 1);
+            Assert(halvedZero[0].R == 120 && halvedZero[0].G == 80 && halvedZero[0].B == 40 && halvedZero[0].A == 0, "Zero-alpha RGB preserved");
+
+            // Repeated integer halving (8x8 -> 2x2, mirroring 4096->1024)
+            var grid8 = new Rgba32[8 * 8];
+            for (int i = 0; i < grid8.Length; i++)
+            {
+                grid8[i] = new Rgba32(200, 100, 50, 255);
+            }
+            Rgba32[] grid2 = PixelResizer.ResizeRgba(grid8, 8, 8, 2, 2);
+            Assert(grid2.Length == 4 && grid2[0].R == 200 && grid2[3].B == 50 && grid2[3].A == 255, "8x8->2x2 uniform color");
+
+            // General non-power-of-two area averaging (5x5 -> 3x3)
+            var grid5 = new Rgba32[5 * 5];
+            for (int i = 0; i < grid5.Length; i++)
+            {
+                grid5[i] = new Rgba32(60, 120, 180, 255);
+            }
+            Rgba32[] grid3 = PixelResizer.ResizeRgba(grid5, 5, 5, 3, 3);
+            Assert(grid3.Length == 9 && grid3[4].R == 60 && grid3[4].G == 120 && grid3[4].B == 180, "5x5->3x3 area average");
+        }
+
+        private static void TestPngMetaUtils()
+        {
+            string normalMeta = "fileFormatVersion: 2\nguid: 1234\nTextureImporter:\n  textureType: 1\n  sRGBTexture: 0\n";
+            string defaultMeta = "fileFormatVersion: 2\nguid: 1234\nTextureImporter:\n  textureType: 0\n  sRGBTexture: 1\n";
+            string spriteMeta = "fileFormatVersion: 2\nguid: 1234\nTextureImporter:\n  textureType: 8\n";
+
+            Assert(PngMetaUtils.IsNormalMap("Assets/Tex/MatTex.png", normalMeta), "Detect textureType: 1 in meta");
+            Assert(!PngMetaUtils.IsNormalMap("Assets/Tex/Body_Albedo.png", defaultMeta), "Do not flag default textureType: 0");
+            Assert(!PngMetaUtils.IsNormalMap("Assets/Tex/Icon.png", spriteMeta), "Do not flag sprite textureType: 8");
+
+            Assert(PngMetaUtils.IsNormalMap("Assets/Tex/Dress_Normal.png", null), "Detect _Normal suffix");
+            Assert(PngMetaUtils.IsNormalMap("Assets/Tex/Dress_NRM.png", null), "Detect _NRM suffix");
+            Assert(PngMetaUtils.IsNormalMap("Assets/Tex/Dress_norm.png", null), "Detect _norm suffix");
+            Assert(PngMetaUtils.IsNormalMap("Assets/Tex/Dress_Bump.png", null), "Detect _Bump suffix");
+            Assert(PngMetaUtils.IsNormalMap("Assets/Tex/Dress_NormalMap.png", null), "Detect _NormalMap suffix");
+            Assert(!PngMetaUtils.IsNormalMap("Assets/Tex/NormalColor.png", defaultMeta), "Do not flag unrelated prefix");
+        }
+
+        private static void TestPngTranscodingArchiveAndRestore()
+        {
+            string root = CreateTempWorkspace();
+            try
+            {
+                // Large opaque PNG (should transcode to RGB JPEG payload)
+                byte[] bodyPng = Encoding.UTF8.GetBytes("RAW_PNG_OPAQUE_BODY:" + new string('X', 2000));
+                // Large transparent PNG (should transcode to RGB JPEG + Alpha PNG payloads)
+                byte[] hairPng = Encoding.UTF8.GetBytes("RAW_PNG_ALPHA_HAIR:" + new string('Y', 2000));
+                // Normal map (protected from lossy, kept raw when MaxResolution = Original)
+                byte[] normalPng = Encoding.UTF8.GetBytes("RAW_PNG_NORMAL_MAP:" + new string('N', 2000));
+                // Tiny PNG where transcoded output is larger (smart fallback keeps raw)
+                byte[] tinyPng = Encoding.UTF8.GetBytes("TINY_PNG");
+
+                WriteAssetWithMeta(root, "Assets/Avatar/Body_Albedo.png", bodyPng, "a1111111111111111111111111111111");
+                WriteAssetWithMeta(root, "Assets/Avatar/Hair_Alpha.png", hairPng, "a2222222222222222222222222222222");
+                WriteAssetWithMeta(root, "Assets/Avatar/Dress_Normal.png", normalPng, "a3333333333333333333333333333333");
+                WriteAssetWithMeta(root, "Assets/Avatar/TinyIcon.png", tinyPng, "a4444444444444444444444444444444");
+
+                var transcoder = new MockPngTranscoder();
+                var pngOptions = new PngArchiveOptions
+                {
+                    Mode = PngCompressionMode.HighQualityLossy,
+                    MaxResolution = TextureMaxResolution.Max2048,
+                    JpegQuality = 92,
+                    ProtectNormalMapsFromLossy = true
+                };
+
+                string archiveDir = ArchiveService.ResolveArchiveDirectory(root, "ArchivedAssets");
+                ArchiveBatchResult batch = ArchiveService.CreateArchives(
+                    root,
+                    archiveDir,
+                    new[]
+                    {
+                        "Assets/Avatar/Body_Albedo.png",
+                        "Assets/Avatar/Hair_Alpha.png",
+                        "Assets/Avatar/Dress_Normal.png",
+                        "Assets/Avatar/TinyIcon.png"
+                    },
+                    ArchiveSplitMode.SingleArchive,
+                    CompressionLevel.Optimal,
+                    deleteEmptyFolders: true,
+                    sceneSummary: "AvatarScene",
+                    pngOptions,
+                    transcoder);
+
+                Assert(batch.Success, "Transcoded archive batch should succeed");
+                Assert(batch.TotalArchivedAssets == 4, "4 assets archived");
+                Assert(batch.TotalTranscodedPngs == 2, "Only Body & Hair should be transcoded (Normal protected, Tiny fallback)");
+                Assert(batch.TotalDownscaledPngs == 3, "Body, Hair, and Normal(4K->2K lossless) downscaled");
+
+                string zipPath = batch.CreatedArchives[0].ZipFullPath;
+                ArchiveInfoSummary summary = ArchiveService.ReadArchiveSummary(zipPath);
+                Assert(summary.HasValidManifest && summary.Manifest.FormatVersion == 2, "Manifest v2 written");
+                Assert(summary.Manifest.HasTranscodedEntries && summary.Manifest.HasDownscaledEntries, "Manifest flags transcoded & downscaled");
+
+                ArchiveEntryRecord bodyRec = summary.Manifest.Entries.Find(e => e.AssetPath == "Assets/Avatar/Body_Albedo.png");
+                ArchiveEntryRecord hairRec = summary.Manifest.Entries.Find(e => e.AssetPath == "Assets/Avatar/Hair_Alpha.png");
+                ArchiveEntryRecord normalRec = summary.Manifest.Entries.Find(e => e.AssetPath == "Assets/Avatar/Dress_Normal.png");
+                ArchiveEntryRecord tinyRec = summary.Manifest.Entries.Find(e => e.AssetPath == "Assets/Avatar/TinyIcon.png");
+
+                Assert(bodyRec.IsTranscoded && string.IsNullOrEmpty(bodyRec.AlphaEntryPath), "Opaque transcoded has no alpha payload");
+                Assert(bodyRec.OriginalWidth == 4096 && bodyRec.ArchivedWidth == 2048, "Body dimensions recorded");
+                Assert(hairRec.IsTranscoded && !string.IsNullOrEmpty(hairRec.AlphaEntryPath), "Transparent transcoded has alpha payload");
+                Assert(!normalRec.IsTranscoded && normalRec.IsDownscaled, "Normal map stays lossless PNG even if downscaled");
+                Assert(!tinyRec.IsTranscoded && !tinyRec.IsDownscaled, "Tiny PNG fell back to raw");
+
+                // Ensure Assets/ in ZIP contains no raw _rgb.jpg payloads
+                using (var fs = new FileStream(zipPath, FileMode.Open, FileAccess.Read))
+                using (var zip = new ZipArchive(fs, ZipArchiveMode.Read, false, Encoding.UTF8))
+                {
+                    Assert(zip.GetEntry(bodyRec.PayloadEntryPath) != null, "Body payload exists under .vrc-asset-compresser/payloads");
+                    Assert(zip.GetEntry(hairRec.AlphaEntryPath) != null, "Hair alpha payload exists under .vrc-asset-compresser/payloads");
+                    Assert(zip.GetEntry("Assets/Avatar/Body_Albedo.png") == null, "Transcoded asset should not duplicate raw PNG in Assets/");
+                    Assert(zip.GetEntry("Assets/Avatar/Dress_Normal.png") != null, "Normal map PNG stored directly in Assets/");
+                }
+
+                // Restoring transcoded archive without transcoder must fail cleanly with diagnostic error
+                RestoreResult missingTranscoderRes = ArchiveService.RestoreFromArchive(
+                    zipPath, root, new[] { "Assets/Avatar/Hair_Alpha.png" }, RestoreConflictPolicy.AbortOnConflict);
+                Assert(!missingTranscoderRes.Success && missingTranscoderRes.Errors.Count == 1, "Transcoded restore requires IPngTranscoder");
+
+                // One-click partial restore of transparent transcoded PNG
+                RestoreResult partialHair = ArchiveService.RestoreFromArchive(
+                    zipPath,
+                    root,
+                    new[] { "Assets/Avatar/Hair_Alpha.png" },
+                    RestoreConflictPolicy.AbortOnConflict,
+                    deleteArchiveIfFullyRestored: false,
+                    progressCallback: null,
+                    pngTranscoder: transcoder);
+
+                Assert(partialHair.Success && partialHair.RestoredAssetPaths.Count == 1, "Partial transcoded PNG restore succeeded");
+                string restoredHairText = File.ReadAllText(Path.Combine(root, "Assets", "Avatar", "Hair_Alpha.png"), Encoding.UTF8);
+                Assert(restoredHairText.StartsWith("DECODED_PNG:", StringComparison.Ordinal) && restoredHairText.Contains("ALPHA:"), "Restored PNG contains decoded RGB + Alpha");
+                Assert(PathUtils.TryReadGuidFromMeta(Path.Combine(root, "Assets", "Avatar", "Hair_Alpha.png.meta")) == "a2222222222222222222222222222222", "Restored PNG GUID matches");
+
+                // Full restore restores remaining assets
+                RestoreResult fullRes = ArchiveService.RestoreFromArchive(
+                    zipPath,
+                    root,
+                    null,
+                    RestoreConflictPolicy.OverwriteExisting,
+                    deleteArchiveIfFullyRestored: false,
+                    progressCallback: null,
+                    pngTranscoder: transcoder);
+                Assert(fullRes.Success && fullRes.RestoredAssetPaths.Count == 4, "Full restore succeeded for all 4 assets");
+                Assert(File.ReadAllText(Path.Combine(root, "Assets", "Avatar", "TinyIcon.png")) == "TINY_PNG", "Tiny raw PNG restored identically");
+                Assert(File.ReadAllText(Path.Combine(root, "Assets", "Avatar", "Dress_Normal.png")).StartsWith("LOSSLESS_2K_PNG:", StringComparison.Ordinal), "Normal map restored from lossless 2K PNG");
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
+        }
+
+        private static void TestPngLosslessDownscaleArchive()
+        {
+            string root = CreateTempWorkspace();
+            try
+            {
+                byte[] bigPng = Encoding.UTF8.GetBytes("RAW_PNG_OPAQUE_BIG:" + new string('Z', 2000));
+                WriteAssetWithMeta(root, "Assets/Textures/Big.png", bigPng, "b1111111111111111111111111111111");
+
+                var transcoder = new MockPngTranscoder();
+                var pngOptions = new PngArchiveOptions
+                {
+                    Mode = PngCompressionMode.Lossless,
+                    MaxResolution = TextureMaxResolution.Max2048
+                };
+
+                string archiveDir = ArchiveService.ResolveArchiveDirectory(root, "ArchivedAssets");
+                ArchiveBatchResult batch = ArchiveService.CreateArchives(
+                    root, archiveDir, new[] { "Assets/Textures/Big.png" },
+                    ArchiveSplitMode.SingleArchive, CompressionLevel.Optimal, true, "Scene", pngOptions, transcoder);
+
+                Assert(batch.Success && batch.TotalTranscodedPngs == 0 && batch.TotalDownscaledPngs == 1, "Lossless downscale counts match");
+                string zipPath = batch.CreatedArchives[0].ZipFullPath;
+                ArchiveInfoSummary summary = ArchiveService.ReadArchiveSummary(zipPath);
+                Assert(!summary.Manifest.HasTranscodedEntries && summary.Manifest.HasDownscaledEntries, "Lossless downscale manifest flags");
+
+                // Can be restored without transcoder because it is stored as a normal PNG inside Assets/
+                RestoreResult res = ArchiveService.RestoreFromArchive(zipPath, root, null, RestoreConflictPolicy.AbortOnConflict);
+                Assert(res.Success && res.RestoredAssetPaths.Count == 1, "Lossless downscaled PNG restores without transcoder");
+                Assert(File.ReadAllText(Path.Combine(root, "Assets", "Textures", "Big.png")).StartsWith("LOSSLESS_2K_PNG:", StringComparison.Ordinal), "Downscaled PNG file restored");
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
+        }
+
+        private static void TestConfigAndManifestCompatibility()
+        {
+            var cfg = new CompresserConfig
+            {
+                PngMode = PngCompressionMode.HighQualityLossy,
+                PngMaxResolution = TextureMaxResolution.Max1024,
+                PngJpegQuality = 105, // should clamp to 98
+                ProtectNormalMapsFromLossy = false
+            };
+
+            string json = cfg.ToJson();
+            CompresserConfig loaded = CompresserConfig.FromJson(json);
+            Assert(loaded.PngMode == PngCompressionMode.HighQualityLossy, "PngMode roundtrip");
+            Assert(loaded.PngMaxResolution == TextureMaxResolution.Max1024, "PngMaxResolution roundtrip");
+            Assert(loaded.PngJpegQuality == CompresserConfig.MaxJpegQuality, "PngJpegQuality clamped to 98");
+            Assert(!loaded.ProtectNormalMapsFromLossy, "ProtectNormalMapsFromLossy roundtrip");
+
+            // Legacy v0.1.0 config JSON without PNG fields
+            string v1ConfigJson = "{\"scanScope\":\"ActiveScene\",\"splitMode\":\"SingleArchive\",\"language\":\"Japanese\"}";
+            CompresserConfig v1Loaded = CompresserConfig.FromJson(v1ConfigJson);
+            Assert(v1Loaded.PngMode == PngCompressionMode.Lossless, "v1 config defaults PngMode=Lossless");
+            Assert(v1Loaded.PngMaxResolution == TextureMaxResolution.Original, "v1 config defaults MaxResolution=Original");
+            Assert(v1Loaded.PngJpegQuality == CompresserConfig.DefaultJpegQuality, "v1 config defaults JpegQuality=92");
+            Assert(v1Loaded.ProtectNormalMapsFromLossy, "v1 config defaults ProtectNormalMaps=true");
+
+            // Legacy v0.1.0 manifest JSON without storageKind
+            string v1ManifestJson = "{\"formatVersion\":1,\"archiveId\":\"old\",\"entries\":[{\"assetPath\":\"Assets/A.png\",\"hasMeta\":true,\"originalBytes\":100,\"compressedBytes\":50,\"guid\":\"1234\"}]}";
+            ArchiveManifest v1Manifest = ArchiveManifest.FromJson(v1ManifestJson);
+            Assert(v1Manifest != null && v1Manifest.FormatVersion == 1, "v1 manifest formatVersion preserved");
+            Assert(v1Manifest.Entries.Count == 1 && !v1Manifest.Entries[0].IsTranscoded && v1Manifest.Entries[0].StorageKind == ArchiveEntryRecord.StorageKindRaw, "v1 manifest defaults StorageKind=Raw");
+        }
+
+        private sealed class MockPngTranscoder : IPngTranscoder
+        {
+            public PngTranscodeResult TryProcessPng(byte[] rawPngBytes, string assetPath, string metaTextOrNull, PngArchiveOptions options)
+            {
+                string rawText = Encoding.UTF8.GetString(rawPngBytes);
+                if (rawText.StartsWith("TINY_PNG", StringComparison.Ordinal))
+                {
+                    return new PngTranscodeResult { Applied = false };
+                }
+
+                bool isNormal = PngMetaUtils.IsNormalMap(assetPath, metaTextOrNull);
+                PngCompressionMode mode = (options.ProtectNormalMapsFromLossy && isNormal)
+                    ? PngCompressionMode.Lossless
+                    : options.Mode;
+                bool downscale = options.GetMaxResolutionPixels() > 0;
+                int dstW = downscale ? 2048 : 4096;
+
+                if (mode == PngCompressionMode.Lossless)
+                {
+                    if (!downscale)
+                    {
+                        return new PngTranscodeResult { Applied = false };
+                    }
+
+                    byte[] downscaledBytes = Encoding.UTF8.GetBytes("LOSSLESS_2K_PNG:" + assetPath);
+                    return new PngTranscodeResult
+                    {
+                        Applied = true,
+                        IsTranscodedJpg = false,
+                        WasDownscaled = true,
+                        PrimaryBytes = downscaledBytes,
+                        OriginalWidth = 4096,
+                        OriginalHeight = 4096,
+                        OutputWidth = dstW,
+                        OutputHeight = dstW
+                    };
+                }
+
+                bool hasAlpha = rawText.Contains("ALPHA", StringComparison.OrdinalIgnoreCase);
+                byte[] rgbBytes = Encoding.UTF8.GetBytes("JPG:" + assetPath);
+                byte[] alphaBytes = hasAlpha ? Encoding.UTF8.GetBytes("ALPHA_PNG:" + assetPath) : null;
+
+                return new PngTranscodeResult
+                {
+                    Applied = true,
+                    IsTranscodedJpg = true,
+                    WasDownscaled = downscale,
+                    PrimaryBytes = rgbBytes,
+                    AlphaPngBytes = alphaBytes,
+                    OriginalWidth = 4096,
+                    OriginalHeight = 4096,
+                    OutputWidth = dstW,
+                    OutputHeight = dstW
+                };
+            }
+
+            public byte[] DecodeToPng(byte[] rgbJpgBytes, byte[] alphaPngBytesOrNull)
+            {
+                string rgb = Encoding.UTF8.GetString(rgbJpgBytes);
+                string alpha = alphaPngBytesOrNull != null ? Encoding.UTF8.GetString(alphaPngBytesOrNull) : "NONE";
+                return Encoding.UTF8.GetBytes("DECODED_PNG:" + rgb + "|ALPHA:" + alpha);
+            }
         }
     }
 }

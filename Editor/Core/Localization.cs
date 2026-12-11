@@ -21,6 +21,16 @@ namespace VrcAssetCompresser.Core
             { "scan.splitMode.single", "実行ごとに 1 つの ZIP にまとめる" },
             { "scan.splitMode.folder", "フォルダごとに ZIP 分割 (Assets 直下単位)" },
 
+            { "scan.pngMode", "PNG 画像の圧縮モード" },
+            { "scan.pngMode.lossless", "無劣化（そのまま圧縮・高速）" },
+            { "scan.pngMode.lossy", "PNG 高圧縮（見た目ほぼ劣化なし・大幅削減）" },
+
+            { "scan.maxRes", "PNG 最大解像度の縮小" },
+            { "scan.maxRes.original", "元のまま（縮小しない）" },
+            { "scan.maxRes.2048", "最大 2048px (4K→2K 縮小)" },
+            { "scan.maxRes.1024", "最大 1024px (1K 縮小)" },
+            { "scan.maxRes.512", "最大 512px" },
+
             { "scan.button", "未使用アセットをスキャン" },
             { "scan.infoBanner", "VRChat アップロード破損防止のため、Hierarchy からの間接参照（Material/Texture/Animator/ExpressionMenu/Prefab等）およびコード・シェーダー・Editor/Resources/Plugins 等は自動保護されます。" },
             { "scan.noResult", "「未使用アセットをスキャン」を押すと、安全に圧縮・退避できる候補を一覧表示します。" },
@@ -42,8 +52,10 @@ namespace VrcAssetCompresser.Core
             { "scan.unsavedWarningBody", "未保存の変更がある場合、現在の Hierarchy 基準でスキャンされますが、先にシーンを保存することを推奨します。そのまま続行しますか？" },
             { "scan.confirmArchiveTitle", "圧縮・退避の確認" },
             { "scan.confirmArchiveBody", "{0}件 ({1}) のアセットを\n{2}\nへ .meta ごと ZIP 圧縮し、Assets から退避します。\n\n復元タブからワンクリックで元に戻せます。実行しますか？" },
+            { "scan.confirmPngSummary", "\n\n【PNG 処理設定】圧縮: {0} / 最大解像度: {1}" },
             { "scan.archiveSuccessTitle", "圧縮完了" },
             { "scan.archiveSuccessBody", "{0}件のアセットを {1} 個の ZIP に圧縮しました。\n元サイズ: {2} → ZIPサイズ: {3}\n節約容量: {4} ({5:0.0}%)" },
+            { "scan.archiveSuccessPngStats", "\nPNG 最適化: 高圧縮 {0}件 / 解像度縮小 {1}件" },
             { "scan.archiveFailedTitle", "圧縮エラー" },
 
             { "restore.refresh", "アーカイブ一覧を再読込" },
@@ -56,6 +68,8 @@ namespace VrcAssetCompresser.Core
             { "restore.showContents", "中身を見る / 部分復元" },
             { "restore.hideContents", "閉じる" },
             { "restore.archiveMeta", "作成日時: {0} | グループ: {1} | ファイル数: {2}件 | 元: {3} → ZIP: {4} (削減: {5})" },
+            { "restore.pngTranscodedBadge", "[PNG高圧縮/縮小を含む — ツールからワンクリックで .png 復元]" },
+            { "restore.pngDownscaledBadge", "[PNG縮小済みデータを含む — ワンクリックで復元可能]" },
             { "restore.conflictTitle", "既存ファイルとの衝突を検出" },
             { "restore.conflictBody", "復元先に同名のファイルが {0}件 すでに存在します。\nどう処理しますか？" },
             { "restore.conflictOverwrite", "上書き復元" },
@@ -77,6 +91,10 @@ namespace VrcAssetCompresser.Core
             { "settings.deleteZipOnFullRestore", "まるごと復元が成功したら元 ZIP を自動削除する" },
             { "settings.warnUnsaved", "未保存シーンがある場合に警告する" },
             { "settings.minSizeKb", "対象にする最小ファイルサイズ (KB, 0=すべて)" },
+
+            { "settings.pngSection", "PNG 圧縮・縮小設定" },
+            { "settings.pngQuality", "PNG 高圧縮時の JPEG 品質 (推奨: 90〜95)" },
+            { "settings.protectNormalMaps", "Normal Map (法線マップ) は高圧縮せず無劣化で保護する (推奨)" },
 
             { "settings.exclusions", "ユーザー除外設定 (常に保護)" },
             { "settings.excludedFolders", "除外フォルダ (Assets/...)" },
@@ -106,6 +124,16 @@ namespace VrcAssetCompresser.Core
             { "scan.splitMode.single", "Single ZIP per run" },
             { "scan.splitMode.folder", "Split ZIP by top-level Assets folder" },
 
+            { "scan.pngMode", "PNG Compression Mode" },
+            { "scan.pngMode.lossless", "Lossless (Raw PNG, fastest)" },
+            { "scan.pngMode.lossy", "High-Compression PNG (Near-lossless quality, max savings)" },
+
+            { "scan.maxRes", "PNG Max Resolution Downscale" },
+            { "scan.maxRes.original", "Original (No resize)" },
+            { "scan.maxRes.2048", "Max 2048px (4K -> 2K)" },
+            { "scan.maxRes.1024", "Max 1024px (1K)" },
+            { "scan.maxRes.512", "Max 512px" },
+
             { "scan.button", "Scan Unused Assets" },
             { "scan.infoBanner", "To keep VRChat SDK uploads intact, all indirect Hierarchy dependencies (Materials, Textures, Animators, Expression Menus, Prefabs, etc.) plus scripts, shaders, and Editor/Resources/Plugins folders are automatically protected." },
             { "scan.noResult", "Click 'Scan Unused Assets' to preview files that can be safely archived." },
@@ -127,8 +155,10 @@ namespace VrcAssetCompresser.Core
             { "scan.unsavedWarningBody", "You have unsaved scene changes. Saving first is recommended before archiving. Continue anyway?" },
             { "scan.confirmArchiveTitle", "Confirm Archive" },
             { "scan.confirmArchiveBody", "Compress {0} assets ({1}) with their .meta files into:\n{2}\nand remove originals from Assets?\n\nYou can restore them in one click from the Restore tab." },
+            { "scan.confirmPngSummary", "\n\n[PNG Options] Mode: {0} / Max Res: {1}" },
             { "scan.archiveSuccessTitle", "Archive Completed" },
             { "scan.archiveSuccessBody", "Archived {0} assets into {1} ZIP file(s).\nOriginal: {2} -> ZIP: {3}\nSaved: {4} ({5:0.0}%)" },
+            { "scan.archiveSuccessPngStats", "\nPNG Optimization: Transcoded {0} / Resized {1}" },
             { "scan.archiveFailedTitle", "Archive Failed" },
 
             { "restore.refresh", "Refresh Archives" },
@@ -141,6 +171,8 @@ namespace VrcAssetCompresser.Core
             { "restore.showContents", "Inspect / Partial Restore" },
             { "restore.hideContents", "Hide" },
             { "restore.archiveMeta", "Created: {0} | Group: {1} | Files: {2} | Original: {3} -> ZIP: {4} (Saved: {5})" },
+            { "restore.pngTranscodedBadge", "[Includes transcoded/resized PNGs — one-click restore reconstructs .png]" },
+            { "restore.pngDownscaledBadge", "[Includes downscaled PNGs — one-click restore supported]" },
             { "restore.conflictTitle", "Existing File Conflicts Detected" },
             { "restore.conflictBody", "{0} file(s) already exist at the restore destination.\nHow would you like to proceed?" },
             { "restore.conflictOverwrite", "Overwrite Existing" },
@@ -162,6 +194,10 @@ namespace VrcAssetCompresser.Core
             { "settings.deleteZipOnFullRestore", "Automatically delete ZIP after a full restore succeeds" },
             { "settings.warnUnsaved", "Warn if there are unsaved scene changes" },
             { "settings.minSizeKb", "Minimum file size to include (KB, 0 = all)" },
+
+            { "settings.pngSection", "PNG Compression & Resize Settings" },
+            { "settings.pngQuality", "PNG High-Compression JPEG Quality (Recommended: 90-95)" },
+            { "settings.protectNormalMaps", "Protect Normal Maps from lossy compression (Recommended)" },
 
             { "settings.exclusions", "User Exclusions (Always Protected)" },
             { "settings.excludedFolders", "Excluded Folders (Assets/...)" },
