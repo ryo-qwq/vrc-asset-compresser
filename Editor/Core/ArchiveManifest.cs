@@ -51,7 +51,7 @@ namespace VrcAssetCompresser.Core
         public string SplitMode = ArchiveSplitMode.SingleArchive.ToString();
         public string SplitGroup = "All";
         public string SceneSummary = string.Empty;
-        public string ToolVersion = "0.2.0";
+        public string ToolVersion = "0.2.1";
         public List<string> FolderMetaPaths = new List<string>();
         public List<ArchiveEntryRecord> Entries = new List<ArchiveEntryRecord>();
 
@@ -141,7 +141,7 @@ namespace VrcAssetCompresser.Core
                 { "splitMode", SplitMode ?? string.Empty },
                 { "splitGroup", SplitGroup ?? "All" },
                 { "sceneSummary", SceneSummary ?? string.Empty },
-                { "toolVersion", ToolVersion ?? "0.2.0" },
+                { "toolVersion", ToolVersion ?? "0.2.1" },
                 { "folderMetaPaths", FolderMetaPaths ?? new List<string>() },
                 { "entries", entryList }
             };

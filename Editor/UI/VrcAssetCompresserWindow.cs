@@ -95,7 +95,7 @@ namespace VrcAssetCompresser.UI
         private void DrawHeader()
         {
             EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-            GUILayout.Label("VRC Asset Compresser  v0.2.0", EditorStyles.boldLabel);
+            GUILayout.Label("VRC Asset Compresser  v0.2.1", EditorStyles.boldLabel);
             GUILayout.FlexibleSpace();
             string langLabel = _config.Language == UiLanguage.Japanese ? "日本語 / EN" : "EN / 日本語";
             if (GUILayout.Button(langLabel, EditorStyles.toolbarButton, GUILayout.Width(84f)))

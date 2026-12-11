@@ -5,6 +5,7 @@ optionally generates missing .meta files with deterministic 32-char hex GUIDs.
 """
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -12,10 +13,12 @@ import os
 import re
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 
 PACKAGE_NAMESPACE = "com.ryo-qwq.vrc-asset-compresser"
 UNITYPACKAGE_ROOT_PREFIX = "Assets/VrcAssetCompresser"
+ARCHIVE_MTIME = 1700000000
 
 # Top-level entries from this UPM repository to include in .unitypackage
 INCLUDE_TOP_DIRS = ["Editor"]
@@ -133,32 +136,7 @@ def sync_all_metas(repo_root: Path) -> int:
     return created
 
 
-def add_dir_to_tar(tar: tarfile.TarFile, arcname: str) -> None:
-    info = tarfile.TarInfo(name=arcname)
-    info.type = tarfile.DIRTYPE
-    info.mode = 0o755
-    info.mtime = 1700000000
-    info.uid = 0
-    info.gid = 0
-    info.uname = ""
-    info.gname = ""
-    tar.addfile(info)
-
-
-def add_bytes_to_tar(tar: tarfile.TarFile, arcname: str, data: bytes) -> None:
-    info = tarfile.TarInfo(name=arcname)
-    info.type = tarfile.REGTYPE
-    info.size = len(data)
-    info.mode = 0o644
-    info.mtime = 1700000000
-    info.uid = 0
-    info.gid = 0
-    info.uname = ""
-    info.gname = ""
-    tar.addfile(info, io.BytesIO(data))
-
-
-def build_unitypackage(repo_root: Path, output_path: Path) -> int:
+def collect_entries(repo_root: Path):
     sync_all_metas(repo_root)
 
     entries = []  # list of (unity_asset_path, guid, meta_bytes, asset_bytes_or_None)
@@ -209,15 +187,59 @@ def build_unitypackage(repo_root: Path, output_path: Path) -> int:
             raise ValueError(f"Duplicate GUID detected: {guid} ({unity_path})")
         seen_guids.add(guid)
 
+    return entries
+
+
+def add_dir_to_tar(tar: tarfile.TarFile, arcname: str) -> None:
+    info = tarfile.TarInfo(name=arcname)
+    info.type = tarfile.DIRTYPE
+    info.mode = 0o755
+    info.mtime = ARCHIVE_MTIME
+    info.uid = 0
+    info.gid = 0
+    info.uname = ""
+    info.gname = ""
+    tar.addfile(info)
+
+
+def add_bytes_to_tar(tar: tarfile.TarFile, arcname: str, data: bytes) -> None:
+    info = tarfile.TarInfo(name=arcname)
+    info.type = tarfile.REGTYPE
+    info.size = len(data)
+    info.mode = 0o644
+    info.mtime = ARCHIVE_MTIME
+    info.uid = 0
+    info.gid = 0
+    info.uname = ""
+    info.gname = ""
+    tar.addfile(info, io.BytesIO(data))
+
+
+def build_unitypackage(repo_root: Path, output_path: Path, entries=None) -> int:
+    if entries is None:
+        entries = collect_entries(repo_root)
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    # Unity's .unitypackage importer expects standard USTAR format with explicit <guid> directory entries
-    with tarfile.open(output_path, "w:gz", format=tarfile.USTAR_FORMAT) as tar:
-        for unity_path, guid, meta_bytes, asset_bytes in entries:
-            add_dir_to_tar(tar, guid)
-            add_bytes_to_tar(tar, f"{guid}/pathname", (unity_path + "\n").encode("utf-8"))
-            add_bytes_to_tar(tar, f"{guid}/asset.meta", meta_bytes)
-            if asset_bytes is not None:
-                add_bytes_to_tar(tar, f"{guid}/asset", asset_bytes)
+    # Match genuine Unity ExportPackage format:
+    # - Outer gzip wrapper containing original filename "archtemp.tar"
+    # - Inner GNU tar (ustar  \0) with ./ root and ./<guid>/ entries
+    # - Verbatim <guid>/pathname bytes with NO trailing newline
+    with open(output_path, "wb") as raw_file:
+        with gzip.GzipFile(
+            filename="archtemp.tar",
+            mode="wb",
+            fileobj=raw_file,
+            mtime=ARCHIVE_MTIME,
+            compresslevel=9,
+        ) as gz:
+            with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tar:
+                add_dir_to_tar(tar, "./")
+                for unity_path, guid, meta_bytes, asset_bytes in entries:
+                    add_dir_to_tar(tar, f"./{guid}/")
+                    add_bytes_to_tar(tar, f"./{guid}/asset.meta", meta_bytes)
+                    add_bytes_to_tar(tar, f"./{guid}/pathname", unity_path.encode("utf-8"))
+                    if asset_bytes is not None:
+                        add_bytes_to_tar(tar, f"./{guid}/asset", asset_bytes)
 
     # Verify generated .unitypackage archive
     verify_unitypackage(output_path, len(entries))
@@ -225,23 +247,45 @@ def build_unitypackage(repo_root: Path, output_path: Path) -> int:
 
 
 def verify_unitypackage(package_path: Path, expected_count: int) -> None:
+    raw_head = package_path.read_bytes()[:64]
+    if not raw_head.startswith(b"\x1f\x8b\x08\x08") or b"archtemp.tar\x00" not in raw_head:
+        raise ValueError(f"Missing Unity archtemp.tar gzip header in {package_path}")
+
     grouped = {}
     with tarfile.open(package_path, "r:gz") as tar:
         for member in tar.getmembers():
-            name = member.name.rstrip("/")
-            parts = name.split("/")
+            raw_name = member.name
+            if raw_name in (".", "./"):
+                if not member.isdir():
+                    raise ValueError(f"Root tar entry must be directory: {raw_name}")
+                continue
+
+            stripped = raw_name[2:] if raw_name.startswith("./") else raw_name
+            stripped = stripped.rstrip("/")
+            parts = stripped.split("/")
+
             if len(parts) == 1 and member.isdir():
                 guid = parts[0]
                 if not re.fullmatch(r"[0-9a-f]{32}", guid):
                     raise ValueError(f"Invalid GUID directory in unitypackage: {guid}")
                 grouped.setdefault(guid, set()).add("dir")
                 continue
+
             if len(parts) != 2:
-                raise ValueError(f"Unexpected tar member path: {member.name}")
+                raise ValueError(f"Unexpected tar member path: {raw_name}")
+
             guid, kind = parts
             if not re.fullmatch(r"[0-9a-f]{32}", guid):
                 raise ValueError(f"Invalid GUID directory in unitypackage: {guid}")
             grouped.setdefault(guid, set()).add(kind)
+
+            if kind == "pathname":
+                pathname_bytes = tar.extractfile(member).read()
+                if b"\n" in pathname_bytes or b"\r" in pathname_bytes:
+                    raise ValueError(f"pathname must not contain newline characters: {pathname_bytes!r}")
+                pathname_str = pathname_bytes.decode("utf-8")
+                if not pathname_str.startswith(UNITYPACKAGE_ROOT_PREFIX):
+                    raise ValueError(f"Unexpected pathname prefix: {pathname_str}")
 
     if len(grouped) != expected_count:
         raise ValueError(f"Expected {expected_count} GUID entries, found {len(grouped)}")
@@ -251,8 +295,33 @@ def verify_unitypackage(package_path: Path, expected_count: int) -> None:
             raise ValueError(f"GUID {guid} missing dir/pathname/asset.meta: {kinds}")
 
 
+def build_assets_folder_zip(repo_root: Path, output_zip_path: Path, entries=None) -> int:
+    if entries is None:
+        entries = collect_entries(repo_root)
+
+    output_zip_path.parent.mkdir(parents=True, exist_ok=True)
+    written = 0
+    with zipfile.ZipFile(output_zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for unity_path, _, meta_bytes, asset_bytes in entries:
+            if not unity_path.startswith("Assets/"):
+                continue
+            rel_under_assets = unity_path[len("Assets/"):]
+            if asset_bytes is not None:
+                zf.writestr(rel_under_assets, asset_bytes)
+                written += 1
+            zf.writestr(rel_under_assets + ".meta", meta_bytes)
+            written += 1
+
+    with zipfile.ZipFile(output_zip_path, "r") as zf:
+        bad = zf.testzip()
+        if bad is not None:
+            raise ValueError(f"Corrupt ZIP entry in fallback package: {bad}")
+
+    return written
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build .unitypackage and sync .meta files.")
+    parser = argparse.ArgumentParser(description="Build .unitypackage, fallback AssetsFolder.zip, and sync .meta files.")
     parser.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
     parser.add_argument("--output", default=None)
     parser.add_argument("--sync-meta-only", action="store_true")
@@ -265,11 +334,15 @@ def main() -> int:
         return 0
 
     pkg_json = json.loads((repo_root / "package.json").read_text(encoding="utf-8"))
-    version = pkg_json.get("version", "0.1.0")
+    version = pkg_json.get("version", "0.2.1")
     output_path = Path(args.output) if args.output else (repo_root / "Dist~" / f"VrcAssetCompresser-v{version}.unitypackage")
+    fallback_zip_path = output_path.parent / f"VrcAssetCompresser-v{version}-AssetsFolder.zip"
 
-    count = build_unitypackage(repo_root, output_path)
+    entries = collect_entries(repo_root)
+    count = build_unitypackage(repo_root, output_path, entries)
+    zip_entries = build_assets_folder_zip(repo_root, fallback_zip_path, entries)
     print(f"Built & verified {output_path} ({count} entries, {output_path.stat().st_size} bytes)")
+    print(f"Built & verified {fallback_zip_path} ({zip_entries} files, {fallback_zip_path.stat().st_size} bytes)")
     return 0
 
 

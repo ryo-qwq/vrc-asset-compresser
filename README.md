@@ -40,8 +40,17 @@ https://github.com/ryo-qwq/vrc-asset-compresser.git
 
 ### 方法 2：`.unitypackage` で導入
 
-1. このリポジトリの [`Dist~/VrcAssetCompresser-v0.2.0.unitypackage`](Dist~/VrcAssetCompresser-v0.2.0.unitypackage)（または GitHub Releases）をダウンロード
-2. Unity 上部メニュー **Assets > Import Package > Custom Package...**（またはプロジェクトへドラッグ＆ドロップ）でインポート（`Assets/VrcAssetCompresser/` に展開されます）
+1. このリポジトリの [`Dist~/VrcAssetCompresser-v0.2.1.unitypackage`](Dist~/VrcAssetCompresser-v0.2.1.unitypackage)（または [GitHub Releases](https://github.com/ryo-qwq/vrc-asset-compresser/releases/latest) の Assets）をダウンロード
+2. **Unity エディタ本体を開いた状態**で、上部メニュー **Assets > Import Package > Custom Package...**（または Unity の Project ウィンドウへドラッグ＆ドロップ）からインポート（`Assets/VrcAssetCompresser/` に展開されます）
+
+> **注意（UPM との併用禁止）**：すでに同じプロジェクトへ「方法 1（UPM / Git URL）」で導入済みの場合は、重複エラーを防ぐため `.unitypackage` を重ねて入れず、Package Manager から **Update** を押すか、先に UPM 版を **Remove** してから `.unitypackage` をインポートしてください。
+
+### 方法 3：フォルダコピー用 ZIP（`Couldn't decompress package` が出る場合の回避策）
+
+Windows のユーザー名やダウンロードフォルダのパスに日本語が含まれていると、Unity が `.unitypackage` を開く際に `Couldn't decompress package` エラーになる場合があります。その場合はファイルを `C:\Temp\` 等（半角英数字のみのパス）へ移動してからインポートするか、以下のフォルダ版をご利用ください：
+
+1. [`Dist~/VrcAssetCompresser-v0.2.1-AssetsFolder.zip`](Dist~/VrcAssetCompresser-v0.2.1-AssetsFolder.zip) をダウンロードして展開
+2. 中の **`VrcAssetCompresser` フォルダ**（可能であれば `VrcAssetCompresser.meta` も一緒）を、Unity プロジェクトの **`Assets/` 直下** へコピー
 
 ---
 

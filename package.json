@@ -1,6 +1,6 @@
 {
   "name": "com.ryo-qwq.vrc-asset-compresser",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "displayName": "VRC Asset Compresser",
   "description": "Safely archive/compress unused Assets outside the Assets folder (with .meta preservation and one-click full/partial restore) to reduce disk usage in VRChat avatar Unity projects.",
   "unity": "2022.3",
