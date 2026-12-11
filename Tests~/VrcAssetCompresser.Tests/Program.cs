@@ -29,6 +29,9 @@ namespace VrcAssetCompresser.Tests
             RunTest("PngTranscodingArchive_LossyAlphaNormalProtectionAndRestore", TestPngTranscodingArchiveAndRestore);
             RunTest("PngDownscaleLossless_StoresAtAssetPathAndRestoresWithoutTranscoder", TestPngLosslessDownscaleArchive);
             RunTest("ConfigAndManifest_BackwardsCompatibleV1AndV2RoundTrip", TestConfigAndManifestCompatibility);
+            RunTest("ProjectDiscoveryService_DiscoversVccUnityHubNestedAndScenes", global::VrcAssetCompresser.UnitTests.MultiProjectTests.TestProjectDiscoveryService);
+            RunTest("ProjectInstallerService_InstallsUpdatesCleansStaleAndSkipsUpm", global::VrcAssetCompresser.UnitTests.MultiProjectTests.TestProjectInstallerService);
+            RunTest("BatchJobRequestAndResult_RoundTripsJsonCorrectly", global::VrcAssetCompresser.UnitTests.MultiProjectTests.TestBatchRequestAndResultSerialization);
 
             Console.WriteLine();
             Console.WriteLine("========================================");

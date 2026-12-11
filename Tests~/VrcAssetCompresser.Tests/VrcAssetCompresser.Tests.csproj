@@ -12,5 +12,6 @@
     <Compile Include="../../Editor/**/*.cs" />
     <Compile Include="../UnityStubs/UnityApiStubs.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="MultiProjectTests.cs" />
   </ItemGroup>
 </Project>

@@ -25,7 +25,13 @@ INCLUDE_TOP_DIRS = ["Editor"]
 INCLUDE_TOP_FILES = ["README.md", "LICENSE"]
 
 # Files/folders in UPM root that should also have .meta files for clean UPM import
-UPM_META_FILES = ["package.json", "README.md", "LICENSE"]
+UPM_META_FILES = ["package.json", "README.md", "LICENSE", "vpm.json"]
+
+VPM_REPO_ID = "com.ryo-qwq.vrc-asset-compresser.vpm"
+VPM_REPO_NAME = "VRC Asset Compresser VPM Repository"
+VPM_REPO_URL = "https://raw.githubusercontent.com/ryo-qwq/vrc-asset-compresser/main/vpm.json"
+GITHUB_RELEASE_BASE = "https://github.com/ryo-qwq/vrc-asset-compresser/releases/download"
+VPM_ZIP_FIXED_TIME = (2026, 1, 1, 0, 0, 0)
 
 
 def deterministic_guid(rel_posix_path: str) -> str:
@@ -320,8 +326,108 @@ def build_assets_folder_zip(repo_root: Path, output_zip_path: Path, entries=None
     return written
 
 
+def build_vpm_zip(repo_root: Path, version: str, output_zip_path: Path):
+    sync_all_metas(repo_root)
+
+    arc_files = {}
+    for fname in ["package.json", "README.md", "LICENSE"]:
+        fpath = repo_root / fname
+        meta_path = repo_root / f"{fname}.meta"
+        if fpath.exists():
+            arc_files[fname] = fpath.read_bytes()
+        if meta_path.exists():
+            arc_files[f"{fname}.meta"] = meta_path.read_bytes()
+
+    editor_root = repo_root / "Editor"
+    editor_meta = repo_root / "Editor.meta"
+    if editor_meta.exists():
+        arc_files["Editor.meta"] = editor_meta.read_bytes()
+
+    for dirpath, dirnames, filenames in os.walk(editor_root):
+        dirnames[:] = sorted(d for d in dirnames if not d.endswith("~") and not d.startswith("."))
+        for d in dirnames:
+            meta_p = Path(dirpath) / f"{d}.meta"
+            if meta_p.exists():
+                arc_files[meta_p.relative_to(repo_root).as_posix()] = meta_p.read_bytes()
+
+        for f in sorted(filenames):
+            if f.endswith(".meta") or f.startswith("."):
+                continue
+            fp = Path(dirpath) / f
+            mp = Path(dirpath) / f"{f}.meta"
+            arc_files[fp.relative_to(repo_root).as_posix()] = fp.read_bytes()
+            if mp.exists():
+                arc_files[mp.relative_to(repo_root).as_posix()] = mp.read_bytes()
+
+    output_zip_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(output_zip_path, "w") as zf:
+        for arcname in sorted(arc_files.keys()):
+            zi = zipfile.ZipInfo(filename=arcname, date_time=VPM_ZIP_FIXED_TIME)
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.create_system = 3
+            zi.external_attr = 0o644 << 16
+            zf.writestr(zi, arc_files[arcname], compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+    with zipfile.ZipFile(output_zip_path, "r") as zf:
+        bad = zf.testzip()
+        if bad is not None:
+            raise ValueError(f"Corrupt ZIP entry in VPM package: {bad}")
+        names = set(zf.namelist())
+        for req in ("package.json", "Editor/VrcAssetCompresser.Editor.asmdef", "Editor/VrcAssetCompresser.Editor.asmdef.meta"):
+            if req not in names:
+                raise ValueError(f"Missing required entry in VPM zip: {req}")
+
+    sha256_hex = hashlib.sha256(output_zip_path.read_bytes()).hexdigest()
+    return len(arc_files), sha256_hex
+
+
+def update_vpm_json(repo_root: Path, pkg_json: dict, version: str, vpm_zip_filename: str, zip_sha256: str) -> Path:
+    vpm_path = repo_root / "vpm.json"
+    pkg_name = pkg_json.get("name", PACKAGE_NAMESPACE)
+
+    existing_versions = {}
+    if vpm_path.exists():
+        try:
+            old_vpm = json.loads(vpm_path.read_text(encoding="utf-8"))
+            existing_versions = (
+                old_vpm.get("packages", {})
+                .get(pkg_name, {})
+                .get("versions", {})
+            )
+            if not isinstance(existing_versions, dict):
+                existing_versions = {}
+        except Exception:
+            existing_versions = {}
+
+    version_entry = dict(pkg_json)
+    version_entry["version"] = version
+    version_entry["url"] = f"{GITHUB_RELEASE_BASE}/v{version}/{vpm_zip_filename}"
+    version_entry["zipSHA256"] = zip_sha256
+    version_entry.setdefault("vpmDependencies", {})
+    version_entry["legacyFolders"] = {
+        r"Assets\VrcAssetCompresser": deterministic_guid(UNITYPACKAGE_ROOT_PREFIX)
+    }
+
+    existing_versions[version] = version_entry
+
+    vpm_doc = {
+        "name": VPM_REPO_NAME,
+        "author": pkg_json.get("author", {}).get("name", "ryo-qwq"),
+        "url": VPM_REPO_URL,
+        "id": VPM_REPO_ID,
+        "packages": {
+            pkg_name: {
+                "versions": existing_versions
+            }
+        }
+    }
+
+    vpm_path.write_text(json.dumps(vpm_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    return vpm_path
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build .unitypackage, fallback AssetsFolder.zip, and sync .meta files.")
+    parser = argparse.ArgumentParser(description="Build .unitypackage, AssetsFolder.zip, VPM package zip, vpm.json, and sync .meta files.")
     parser.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
     parser.add_argument("--output", default=None)
     parser.add_argument("--sync-meta-only", action="store_true")
@@ -334,15 +440,24 @@ def main() -> int:
         return 0
 
     pkg_json = json.loads((repo_root / "package.json").read_text(encoding="utf-8"))
-    version = pkg_json.get("version", "0.2.1")
+    pkg_name = pkg_json.get("name", PACKAGE_NAMESPACE)
+    version = pkg_json.get("version", "0.3.0")
     output_path = Path(args.output) if args.output else (repo_root / "Dist~" / f"VrcAssetCompresser-v{version}.unitypackage")
     fallback_zip_path = output_path.parent / f"VrcAssetCompresser-v{version}-AssetsFolder.zip"
+    vpm_zip_filename = f"{pkg_name}-{version}.zip"
+    vpm_zip_path = output_path.parent / vpm_zip_filename
 
     entries = collect_entries(repo_root)
     count = build_unitypackage(repo_root, output_path, entries)
     zip_entries = build_assets_folder_zip(repo_root, fallback_zip_path, entries)
+    vpm_entries, vpm_sha256 = build_vpm_zip(repo_root, version, vpm_zip_path)
+    vpm_json_path = update_vpm_json(repo_root, pkg_json, version, vpm_zip_filename, vpm_sha256)
+    created_metas = sync_all_metas(repo_root)
+
     print(f"Built & verified {output_path} ({count} entries, {output_path.stat().st_size} bytes)")
     print(f"Built & verified {fallback_zip_path} ({zip_entries} files, {fallback_zip_path.stat().st_size} bytes)")
+    print(f"Built & verified {vpm_zip_path} ({vpm_entries} files, {vpm_zip_path.stat().st_size} bytes, sha256={vpm_sha256})")
+    print(f"Updated {vpm_json_path} (synced {created_metas} new .meta files)")
     return 0
 
 

@@ -1,0 +1,45 @@
+{
+  "name": "VRC Asset Compresser VPM Repository",
+  "author": "ryo-qwq",
+  "url": "https://raw.githubusercontent.com/ryo-qwq/vrc-asset-compresser/main/vpm.json",
+  "id": "com.ryo-qwq.vrc-asset-compresser.vpm",
+  "packages": {
+    "com.ryo-qwq.vrc-asset-compresser": {
+      "versions": {
+        "0.3.0": {
+          "name": "com.ryo-qwq.vrc-asset-compresser",
+          "version": "0.3.0",
+          "displayName": "VRC Asset Compresser",
+          "description": "Safely archive/compress unused Assets outside the Assets folder (with .meta preservation and one-click full/partial restore) to reduce disk usage in VRChat avatar Unity projects.",
+          "unity": "2022.3",
+          "unityRelease": "22f1",
+          "author": {
+            "name": "ryo-qwq",
+            "url": "https://github.com/ryo-qwq"
+          },
+          "repository": {
+            "type": "git",
+            "url": "https://github.com/ryo-qwq/vrc-asset-compresser.git"
+          },
+          "license": "MIT",
+          "keywords": [
+            "vrchat",
+            "vrc",
+            "avatar",
+            "assets",
+            "compress",
+            "archive",
+            "cleanup",
+            "editor"
+          ],
+          "url": "https://github.com/ryo-qwq/vrc-asset-compresser/releases/download/v0.3.0/com.ryo-qwq.vrc-asset-compresser-0.3.0.zip",
+          "zipSHA256": "01c52fc4ba7b76d6b57cf36fc7cfc078a8ba3efab58d1b173be8598258b8ff06",
+          "vpmDependencies": {},
+          "legacyFolders": {
+            "Assets\\VrcAssetCompresser": "89b68c23a819942e14d3402bf0ec521f"
+          }
+        }
+      }
+    }
+  }
+}

@@ -35,6 +35,13 @@ namespace VrcAssetCompresser.UI
         private string _newExcludedFolder = string.Empty;
         private string _newExcludedExtension = string.Empty;
 
+        // Multi-Project Batch tab state
+        private const string VpmRepositoryUrl = "https://raw.githubusercontent.com/ryo-qwq/vrc-asset-compresser/main/vpm.json";
+        private readonly MultiProjectBatchRunner _batchRunner = new MultiProjectBatchRunner();
+        private List<DiscoveredProject> _discoveredProjects = new List<DiscoveredProject>();
+        private string _newBatchScanRoot = string.Empty;
+        private Vector2 _batchScrollPos;
+
         [MenuItem("Tools/VRC Asset Compresser")]
         public static void OpenWindow()
         {
@@ -50,6 +57,11 @@ namespace VrcAssetCompresser.UI
             RefreshArchiveList();
         }
 
+        private void OnDisable()
+        {
+            _batchRunner.DetachUiCallbacks();
+        }
+
         private void OnGUI()
         {
             if (_config == null)
@@ -63,7 +75,8 @@ namespace VrcAssetCompresser.UI
             {
                 T("tab.scan"),
                 T("tab.restore"),
-                T("tab.settings")
+                T("tab.settings"),
+                T("tab.batch")
             };
 
             int nextTab = GUILayout.Toolbar(_activeTab, tabLabels, GUILayout.Height(26f));
@@ -73,6 +86,10 @@ namespace VrcAssetCompresser.UI
                 if (_activeTab == 1)
                 {
                     RefreshArchiveList();
+                }
+                else if (_activeTab == 3 && (_discoveredProjects == null || _discoveredProjects.Count == 0))
+                {
+                    RefreshDiscoveredProjects();
                 }
             }
 
@@ -89,13 +106,16 @@ namespace VrcAssetCompresser.UI
                 case 2:
                     DrawSettingsTab();
                     break;
+                case 3:
+                    DrawBatchTab();
+                    break;
             }
         }
 
         private void DrawHeader()
         {
             EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-            GUILayout.Label("VRC Asset Compresser  v0.2.1", EditorStyles.boldLabel);
+            GUILayout.Label("VRC Asset Compresser  v0.3.0", EditorStyles.boldLabel);
             GUILayout.FlexibleSpace();
             string langLabel = _config.Language == UiLanguage.Japanese ? "日本語 / EN" : "EN / 日本語";
             if (GUILayout.Button(langLabel, EditorStyles.toolbarButton, GUILayout.Width(84f)))
@@ -828,6 +848,386 @@ namespace VrcAssetCompresser.UI
                 EditorGUIUtility.PingObject(asset);
                 Selection.activeObject = asset;
             }
+        }
+
+        private void DrawBatchTab()
+        {
+            bool busy = _batchRunner != null && _batchRunner.IsRunning;
+
+            EditorGUILayout.HelpBox(T("batch.infoBanner"), MessageType.Info);
+
+            // VPM Repository quick-copy tip
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            EditorGUILayout.LabelField(T("batch.vpmTip"), EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.TextField(VpmRepositoryUrl);
+            if (GUILayout.Button(T("batch.copyVpmUrl"), GUILayout.Width(210f)))
+            {
+                EditorGUIUtility.systemCopyBuffer = VpmRepositoryUrl;
+            }
+            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.EndVertical();
+
+            EditorGUILayout.Space(4f);
+
+            // Additional scan root folders
+            using (new EditorGUI.DisabledScope(busy))
+            {
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                EditorGUILayout.LabelField(T("batch.scanRoots"), EditorStyles.boldLabel);
+
+                if (_config.BatchScanRootFolders != null)
+                {
+                    for (int i = 0; i < _config.BatchScanRootFolders.Count; i++)
+                    {
+                        EditorGUILayout.BeginHorizontal();
+                        GUILayout.Label(_config.BatchScanRootFolders[i], EditorStyles.miniLabel);
+                        if (GUILayout.Button("X", GUILayout.Width(24f)))
+                        {
+                            _config.BatchScanRootFolders.RemoveAt(i);
+                            SettingsStore.Save(_config);
+                            RefreshDiscoveredProjects();
+                            GUIUtility.ExitGUI();
+                        }
+                        EditorGUILayout.EndHorizontal();
+                    }
+                }
+
+                EditorGUILayout.BeginHorizontal();
+                _newBatchScanRoot = EditorGUILayout.TextField(_newBatchScanRoot);
+                if (GUILayout.Button("...", GUILayout.Width(32f)))
+                {
+                    string picked = EditorUtility.OpenFolderPanel(T("batch.scanRoots"), string.Empty, string.Empty);
+                    if (!string.IsNullOrEmpty(picked))
+                    {
+                        _newBatchScanRoot = picked;
+                    }
+                }
+                if (GUILayout.Button(T("batch.addFolder"), GUILayout.Width(120f)))
+                {
+                    string candidateRoot = (_newBatchScanRoot ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(candidateRoot) && Directory.Exists(candidateRoot))
+                    {
+                        bool exists = false;
+                        for (int i = 0; i < _config.BatchScanRootFolders.Count; i++)
+                        {
+                            if (string.Equals(_config.BatchScanRootFolders[i], candidateRoot, StringComparison.OrdinalIgnoreCase))
+                            {
+                                exists = true;
+                                break;
+                            }
+                        }
+
+                        if (!exists)
+                        {
+                            _config.BatchScanRootFolders.Add(candidateRoot);
+                            SettingsStore.Save(_config);
+                        }
+
+                        _newBatchScanRoot = string.Empty;
+                        RefreshDiscoveredProjects();
+                    }
+                }
+                EditorGUILayout.EndHorizontal();
+
+                if (GUILayout.Button(T("batch.refreshProjects"), GUILayout.Height(24f)))
+                {
+                    RefreshDiscoveredProjects();
+                }
+
+                EditorGUILayout.EndVertical();
+
+                EditorGUILayout.Space(4f);
+
+                // Batch execution policy options
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                EditorGUILayout.LabelField(T("batch.options"), EditorStyles.boldLabel);
+
+                EditorGUI.BeginChangeCheck();
+                string[] scopePolicyLabels =
+                {
+                    T("batch.scopePolicy.allScenes"),
+                    T("batch.scopePolicy.lastScene")
+                };
+                _config.BatchScopePolicy = (BatchScanScopePolicy)EditorGUILayout.Popup(
+                    T("batch.scopePolicy"),
+                    (int)_config.BatchScopePolicy,
+                    scopePolicyLabels);
+
+                string[] splitLabels =
+                {
+                    T("scan.splitMode.single"),
+                    T("scan.splitMode.folder")
+                };
+                _config.SplitMode = (ArchiveSplitMode)EditorGUILayout.Popup(
+                    T("scan.splitMode"),
+                    (int)_config.SplitMode,
+                    splitLabels);
+
+                _config.PngMode = (PngCompressionMode)EditorGUILayout.Popup(
+                    T("scan.pngMode"),
+                    (int)_config.PngMode,
+                    GetPngModeLabels());
+
+                _config.PngMaxResolution = (TextureMaxResolution)EditorGUILayout.Popup(
+                    T("scan.maxRes"),
+                    (int)_config.PngMaxResolution,
+                    GetMaxResLabels());
+
+                if (EditorGUI.EndChangeCheck())
+                {
+                    SettingsStore.Save(_config);
+                }
+
+                EditorGUILayout.EndVertical();
+            }
+
+            EditorGUILayout.Space(4f);
+
+            // Selection bar
+            int selectedCount = 0;
+            int actionableCount = 0;
+            if (_discoveredProjects != null)
+            {
+                for (int i = 0; i < _discoveredProjects.Count; i++)
+                {
+                    DiscoveredProject p = _discoveredProjects[i];
+                    if (p != null && p.Selected)
+                    {
+                        selectedCount++;
+                        if (p.IsCompatibleUnity && !p.IsCurrentProject)
+                        {
+                            actionableCount++;
+                        }
+                    }
+                }
+            }
+
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.Label(
+                TF("batch.projectCount", _discoveredProjects != null ? _discoveredProjects.Count : 0, selectedCount),
+                EditorStyles.boldLabel);
+            GUILayout.FlexibleSpace();
+            using (new EditorGUI.DisabledScope(busy))
+            {
+                if (GUILayout.Button(T("scan.selectAll"), EditorStyles.miniButtonLeft, GUILayout.Width(96f)))
+                {
+                    for (int i = 0; i < _discoveredProjects.Count; i++)
+                    {
+                        DiscoveredProject p = _discoveredProjects[i];
+                        if (p != null)
+                        {
+                            p.Selected = p.IsCompatibleUnity && !p.IsCurrentProject;
+                        }
+                    }
+                }
+                if (GUILayout.Button(T("scan.selectNone"), EditorStyles.miniButtonRight, GUILayout.Width(84f)))
+                {
+                    for (int i = 0; i < _discoveredProjects.Count; i++)
+                    {
+                        DiscoveredProject p = _discoveredProjects[i];
+                        if (p != null)
+                        {
+                            p.Selected = false;
+                        }
+                    }
+                }
+            }
+            EditorGUILayout.EndHorizontal();
+
+            // Project list
+            _batchScrollPos = EditorGUILayout.BeginScrollView(_batchScrollPos, GUILayout.ExpandWidth(true));
+            if (_discoveredProjects == null || _discoveredProjects.Count == 0)
+            {
+                EditorGUILayout.HelpBox(T("batch.noProjects"), MessageType.None);
+            }
+            else
+            {
+                for (int i = 0; i < _discoveredProjects.Count; i++)
+                {
+                    DiscoveredProject project = _discoveredProjects[i];
+                    if (project == null)
+                    {
+                        continue;
+                    }
+
+                    EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                    EditorGUILayout.BeginHorizontal();
+
+                    using (new EditorGUI.DisabledScope(busy || !project.IsCompatibleUnity))
+                    {
+                        project.Selected = EditorGUILayout.Toggle(project.Selected, GUILayout.Width(18f));
+                    }
+
+                    GUILayout.Label(project.ProjectName, EditorStyles.boldLabel, GUILayout.Width(160f));
+
+                    string installBadge;
+                    if (project.InstallKind == ToolInstallKind.UpmOrVpmPackage)
+                    {
+                        installBadge = T("batch.badge.upm");
+                    }
+                    else if (project.InstallKind == ToolInstallKind.AssetsFolder)
+                    {
+                        installBadge = TF(
+                            "batch.badge.installed",
+                            string.IsNullOrEmpty(project.InstalledToolVersion) ? "?" : project.InstalledToolVersion);
+                    }
+                    else
+                    {
+                        installBadge = T("batch.badge.notInstalled");
+                    }
+                    GUILayout.Label(installBadge, EditorStyles.miniLabel);
+
+                    string unityBadge = project.IsCompatibleUnity
+                        ? "[" + (string.IsNullOrEmpty(project.EditorVersion) ? "2022.3+" : project.EditorVersion) + "]"
+                        : TF("batch.badge.incompatible", string.IsNullOrEmpty(project.EditorVersion) ? "?" : project.EditorVersion);
+                    GUILayout.Label(unityBadge, EditorStyles.miniLabel);
+
+                    if (project.IsCurrentProject)
+                    {
+                        GUILayout.Label(T("batch.badge.current"), EditorStyles.miniBoldLabel);
+                    }
+                    else if (project.IsLockedByUnity)
+                    {
+                        GUILayout.Label(T("batch.badge.locked"), EditorStyles.miniBoldLabel);
+                    }
+
+                    GUILayout.Label("[" + project.DiscoverySource + "]", EditorStyles.miniLabel);
+                    GUILayout.FlexibleSpace();
+
+                    if (GUILayout.Button(T("batch.openFolder"), EditorStyles.miniButton, GUILayout.Width(52f)))
+                    {
+                        EditorUtility.RevealInFinder(project.ProjectPath);
+                    }
+
+                    EditorGUILayout.EndHorizontal();
+
+                    EditorGUILayout.BeginHorizontal();
+                    GUILayout.Label(project.ProjectPath, EditorStyles.miniLabel);
+                    if (!string.IsNullOrEmpty(project.LastStatusMessage))
+                    {
+                        GUILayout.FlexibleSpace();
+                        string statusPrefix = string.Empty;
+                        if (project.Status == BatchProjectStatus.Succeeded)
+                        {
+                            statusPrefix = "[OK] ";
+                        }
+                        else if (project.Status == BatchProjectStatus.Failed)
+                        {
+                            statusPrefix = "[ERR] ";
+                        }
+                        else if (project.Status == BatchProjectStatus.Running)
+                        {
+                            statusPrefix = "[RUN] ";
+                        }
+                        GUILayout.Label(statusPrefix + project.LastStatusMessage, EditorStyles.miniBoldLabel);
+                    }
+                    EditorGUILayout.EndHorizontal();
+
+                    EditorGUILayout.EndVertical();
+                }
+            }
+            EditorGUILayout.EndScrollView();
+
+            EditorGUILayout.Space(4f);
+
+            // Live batch progress bar
+            if (busy)
+            {
+                float progress = _batchRunner.TotalQueued > 0
+                    ? Mathf.Clamp01((float)_batchRunner.CurrentIndex / _batchRunner.TotalQueued)
+                    : 0f;
+                Rect rect = EditorGUILayout.GetControlRect(false, 22f);
+                string label = _batchRunner.StopRequested
+                    ? T("batch.stopping")
+                    : TF(
+                        "batch.progress",
+                        Math.Min(_batchRunner.CurrentIndex + 1, Math.Max(1, _batchRunner.TotalQueued)),
+                        _batchRunner.TotalQueued,
+                        _batchRunner.CurrentProjectName ?? string.Empty);
+                EditorGUI.ProgressBar(rect, progress, label);
+
+                using (new EditorGUI.DisabledScope(_batchRunner.StopRequested))
+                {
+                    if (GUILayout.Button(T("batch.stopBtn"), GUILayout.Height(24f)))
+                    {
+                        _batchRunner.RequestStopAfterCurrent();
+                    }
+                }
+            }
+
+            // Bottom action buttons
+            using (new EditorGUI.DisabledScope(busy || actionableCount == 0))
+            {
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button(TF("batch.installOnlyBtn", actionableCount), GUILayout.Height(30f)))
+                {
+                    MultiProjectBatchRunner.InstallToolOnly(
+                        _discoveredProjects,
+                        out int okCount,
+                        out int failCount,
+                        out List<string> errors);
+
+                    string body = TF("batch.installResultBody", okCount, failCount);
+                    if (errors != null && errors.Count > 0)
+                    {
+                        body += "\n\n" + string.Join("\n", errors);
+                    }
+                    EditorUtility.DisplayDialog(T("batch.installResultTitle"), body, "OK");
+                }
+
+                if (GUILayout.Button(TF("batch.installAndCompressBtn", actionableCount), GUILayout.Height(30f)))
+                {
+                    if (EditorUtility.DisplayDialog(
+                        T("batch.confirmBatchTitle"),
+                        TF("batch.confirmBatchBody", actionableCount),
+                        "OK",
+                        "Cancel"))
+                    {
+                        bool started = _batchRunner.StartBatchCompress(
+                            _discoveredProjects,
+                            _config,
+                            () => Repaint(),
+                            ShowBatchCompletionDialog);
+
+                        if (!started && !string.IsNullOrEmpty(_batchRunner.LastRunnerError))
+                        {
+                            EditorUtility.DisplayDialog(
+                                T("scan.archiveFailedTitle"),
+                                _batchRunner.LastRunnerError,
+                                "OK");
+                        }
+                    }
+                }
+                EditorGUILayout.EndHorizontal();
+            }
+        }
+
+        private void RefreshDiscoveredProjects()
+        {
+            string currentRoot = SettingsStore.GetProjectRoot();
+            List<string> customRoots = _config != null ? _config.BatchScanRootFolders : null;
+            _discoveredProjects = ProjectDiscoveryService.DiscoverProjects(currentRoot, customRoots);
+        }
+
+        private void ShowBatchCompletionDialog(MultiProjectBatchRunner runner)
+        {
+            Repaint();
+            if (runner == null)
+            {
+                return;
+            }
+
+            EditorUtility.DisplayDialog(
+                T("batch.doneTitle"),
+                TF(
+                    "batch.doneBody",
+                    runner.SucceededCount,
+                    runner.SkippedOrEmptyCount,
+                    runner.FailedCount,
+                    runner.TotalArchivedFiles,
+                    MultiProjectBatchRunner.FormatBytes(runner.TotalSavedBytes)),
+                "OK");
         }
 
         private static string FormatIsoTimestamp(string isoUtc)

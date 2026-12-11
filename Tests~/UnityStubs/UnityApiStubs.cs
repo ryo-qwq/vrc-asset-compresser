@@ -89,6 +89,29 @@ namespace UnityEngine
         public Vector2(float x, float y) { this.x = x; this.y = y; }
     }
 
+    public struct Rect
+    {
+        public float x;
+        public float y;
+        public float width;
+        public float height;
+        public Rect(float x, float y, float width, float height)
+        {
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    public static class Mathf
+    {
+        public static float Clamp01(float value)
+        {
+            return value < 0f ? 0f : (value > 1f ? 1f : value);
+        }
+    }
+
     public class GUIContent
     {
         public GUIContent(string text) { }
@@ -115,9 +138,16 @@ namespace UnityEngine
         public static int Toolbar(int selected, string[] texts, params GUILayoutOption[] options) { return selected; }
     }
 
+    public static class GUIUtility
+    {
+        public static void ExitGUI() { }
+    }
+
     public static class Application
     {
         public static string dataPath { get { return string.Empty; } }
+        public static string unityVersion { get { return "2022.3.22f1"; } }
+        public static bool isBatchMode { get { return false; } }
     }
 
     public static class Debug
@@ -150,7 +180,19 @@ namespace UnityEngine.SceneManagement
 
 namespace UnityEditor.SceneManagement
 {
-    public static class EditorSceneManager { }
+    public enum OpenSceneMode
+    {
+        Single = 0,
+        Additive = 1
+    }
+
+    public static class EditorSceneManager
+    {
+        public static UnityEngine.SceneManagement.Scene OpenScene(string scenePath, OpenSceneMode mode)
+        {
+            return default(UnityEngine.SceneManagement.Scene);
+        }
+    }
 }
 
 namespace UnityEditor
@@ -159,6 +201,14 @@ namespace UnityEditor
     public sealed class MenuItem : Attribute
     {
         public MenuItem(string itemName) { }
+    }
+
+    public static class EditorApplication
+    {
+        public delegate void CallbackFunction();
+        public static CallbackFunction update;
+        public static string applicationPath { get { return string.Empty; } }
+        public static void Exit(int returnValue) { }
     }
 
     public enum MessageType
@@ -193,6 +243,7 @@ namespace UnityEditor
     {
         public static string[] GetAllAssetPaths() { return Array.Empty<string>(); }
         public static bool IsValidFolder(string path) { return false; }
+        public static string[] FindAssets(string filter) { return Array.Empty<string>(); }
         public static string[] FindAssets(string filter, string[] searchInFolders) { return Array.Empty<string>(); }
         public static string GUIDToAssetPath(string guid) { return string.Empty; }
         public static string GetAssetPath(UnityEngine.Object assetObject) { return string.Empty; }
@@ -228,6 +279,7 @@ namespace UnityEditor
 
     public static class EditorGUIUtility
     {
+        public static string systemCopyBuffer { get; set; }
         public static void PingObject(UnityEngine.Object obj) { }
     }
 
@@ -250,6 +302,7 @@ namespace UnityEditor
         public static bool showMixedValue { get; set; }
         public static void BeginChangeCheck() { }
         public static bool EndChangeCheck() { return false; }
+        public static void ProgressBar(UnityEngine.Rect position, float value, string text) { }
 
         public sealed class DisabledScope : IDisposable
         {
@@ -281,6 +334,7 @@ namespace UnityEditor
         public static int Popup(string label, int selectedIndex, string[] displayedOptions, params UnityEngine.GUILayoutOption[] options) { return selectedIndex; }
         public static Enum EnumPopup(string label, Enum selected, params UnityEngine.GUILayoutOption[] options) { return selected; }
         public static int IntSlider(string label, int value, int leftValue, int rightValue, params UnityEngine.GUILayoutOption[] options) { return value; }
+        public static UnityEngine.Rect GetControlRect(bool hasLabel, float height, params UnityEngine.GUILayoutOption[] options) { return new UnityEngine.Rect(0f, 0f, 100f, height); }
     }
 
     public class EditorWindow : UnityEngine.Object
@@ -289,5 +343,6 @@ namespace UnityEditor
         public UnityEngine.Vector2 minSize { get; set; }
         public static T GetWindow<T>() where T : EditorWindow, new() { return new T(); }
         public void Show() { }
+        public void Repaint() { }
     }
 }

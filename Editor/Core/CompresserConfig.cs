@@ -44,6 +44,12 @@ namespace VrcAssetCompresser.Core
         Max512 = 3
     }
 
+    public enum BatchScanScopePolicy
+    {
+        AllProjectScenes = 0,
+        LastOpenedSceneOnly = 1
+    }
+
     public sealed class CompresserConfig
     {
         public const string DefaultArchiveDirectoryName = "ArchivedAssets";
@@ -60,6 +66,9 @@ namespace VrcAssetCompresser.Core
         public TextureMaxResolution PngMaxResolution = TextureMaxResolution.Original;
         public int PngJpegQuality = DefaultJpegQuality;
         public bool ProtectNormalMapsFromLossy = true;
+
+        public BatchScanScopePolicy BatchScopePolicy = BatchScanScopePolicy.AllProjectScenes;
+        public List<string> BatchScanRootFolders = new List<string>();
 
         public string ArchiveDirectoryName = DefaultArchiveDirectoryName;
         public bool ProtectAllSceneFiles = true;
@@ -124,6 +133,8 @@ namespace VrcAssetCompresser.Core
                 PngMaxResolution = PngMaxResolution,
                 PngJpegQuality = GetClampedJpegQuality(),
                 ProtectNormalMapsFromLossy = ProtectNormalMapsFromLossy,
+                BatchScopePolicy = BatchScopePolicy,
+                BatchScanRootFolders = new List<string>(BatchScanRootFolders ?? new List<string>()),
                 ArchiveDirectoryName = ArchiveDirectoryName,
                 ProtectAllSceneFiles = ProtectAllSceneFiles,
                 DeleteEmptyFolders = DeleteEmptyFolders,
@@ -147,6 +158,8 @@ namespace VrcAssetCompresser.Core
                 { "pngMaxResolution", PngMaxResolution.ToString() },
                 { "pngJpegQuality", GetClampedJpegQuality() },
                 { "protectNormalMapsFromLossy", ProtectNormalMapsFromLossy },
+                { "batchScopePolicy", BatchScopePolicy.ToString() },
+                { "batchScanRootFolders", BatchScanRootFolders ?? new List<string>() },
                 { "archiveDirectoryName", string.IsNullOrWhiteSpace(ArchiveDirectoryName) ? DefaultArchiveDirectoryName : ArchiveDirectoryName.Trim() },
                 { "protectAllSceneFiles", ProtectAllSceneFiles },
                 { "deleteEmptyFolders", DeleteEmptyFolders },
@@ -207,6 +220,12 @@ namespace VrcAssetCompresser.Core
 
                 config.PngJpegQuality = ClampJpegQuality(SimpleJson.GetInt(dict, "pngJpegQuality", DefaultJpegQuality));
                 config.ProtectNormalMapsFromLossy = SimpleJson.GetBool(dict, "protectNormalMapsFromLossy", true);
+
+                if (Enum.TryParse(SimpleJson.GetString(dict, "batchScopePolicy"), true, out BatchScanScopePolicy batchScope))
+                {
+                    config.BatchScopePolicy = batchScope;
+                }
+                config.BatchScanRootFolders = SimpleJson.GetStringList(dict, "batchScanRootFolders");
 
                 string dirName = SimpleJson.GetString(dict, "archiveDirectoryName", DefaultArchiveDirectoryName);
                 config.ArchiveDirectoryName = string.IsNullOrWhiteSpace(dirName) ? DefaultArchiveDirectoryName : dirName.Trim();
